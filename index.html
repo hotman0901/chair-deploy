@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#17221e"><title>塑膠椅甩尾｜CHAIR CLUB</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E🪑%3C/text%3E%3C/svg%3E"></head>
+<body><canvas id="game"></canvas><div class="vignette"></div><div class="speed-lines" aria-hidden="true"></div>
+<header><a class="brand" href="./" aria-label="返回首頁"><span class="brand-icon">CC<span>↗</span></span><span>CHAIR CLUB<small>台灣街頭競速俱樂部</small></span></a><div class="edition"><i></i> 可玩原型 <span>VOL. 001</span></div><button class="sound" id="sound" aria-label="關閉聲音">聲音 ON</button>
+<details class="audio-settings"><summary>音量</summary><div class="audio-panel">
+<label for="music-volume">背景音樂 <output id="music-value">22%</output></label>
+<input id="music-volume" type="range" min="0" max="100" value="22">
+<label for="effects-volume">競速音效 <output id="effects-value">65%</output></label>
+<input id="effects-volume" type="range" min="0" max="100" value="65">
+<label class="voice-option"><input id="voice-enabled" type="checkbox" checked>角色語音配音</label>
+<p id="audio-status" role="status"></p>
+<small>Funkorama — Kevin MacLeod<br><a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474" target="_blank" rel="noopener">音樂來源</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
+</div></details></header>
+<main id="menu"><div class="eyebrow"><span>塑膠椅甩尾</span> TAIWAN STREET CIRCUIT</div><h1>坐好。<br>要<span class="outline">甩</span>了<span class="dot">。</span></h1><p class="intro">沒有引擎，只有腳力。<br>把塑膠椅，坐成街頭傳說。</p><div class="name-field"><label for="solo-name">你的暱稱</label><input id="solo-name" class="player-name-input" type="text" maxlength="12" placeholder="輸入暱稱（選填）" autocomplete="nickname"></div><div class="driver-picker"><span>選擇角色</span><div id="solo-driver" class="driver-options" role="group" aria-label="選擇角色"></div><small id="solo-perk" class="driver-perk"></small></div><div class="theme-picker"><span>街頭時段</span><div class="theme-options" role="group" aria-label="選擇時段"><button type="button" data-theme="day" aria-pressed="true">☀️ 午後金光</button><button type="button" data-theme="night" aria-pressed="false">🌃 霓虹夜市</button></div></div><button id="start" class="primary" disabled><span id="startLabel">準備街道中…</span><span>↗</span></button><button id="online" class="online-button" disabled>多人連線 ↗</button></main>
+<div id="scene-label"><span class="label-line"></span><div><span id="scene-title">民生大夜市・午後 4:30</span><small>M I N S H E N G &nbsp; C I R C U I T</small></div></div>
+<section id="hud" hidden><div class="race-top"><div class="lap"><small>LAP / 圈數</small><strong id="lap"><span id="lap-num">01</span><span> / 03</span></strong></div><div class="timer"><small>RACE TIME</small><strong id="time">00:00.00</strong></div><button id="pause" aria-label="暫停">Ⅱ</button></div><div id="final-lap-banner" hidden>FINAL LAP · 最後一圈！</div><div id="item-slot" class="empty" aria-live="polite"><span id="item-icon">?</span><div><strong id="item-name">吃金色箱子拿道具</strong><small id="item-hint">SPACE 施放</small></div></div><div id="toast" aria-live="polite"></div><div id="driver-dialogue" role="status" hidden><strong id="dialogue-driver"></strong><span id="dialogue-line"></span></div><div class="race-bottom"><div class="speed"><strong id="speed">00</strong><span>KM/H<small>雙腳驅動 · FWD</small></span></div><div class="boost"><div><span>甩尾集氣</span><b id="drift-score">0 PT</b></div><div class="boost-track"><i id="boost-fill"></i></div><small id="boost-status">按住 J 甩尾集氣，放開加速</small></div></div><canvas id="minimap" width="240" height="170"></canvas><ol id="leaderboard" aria-label="即時排名"></ol><div id="rank"><span id="rank-num">1</span><span> / 5</span><small>POSITION</small></div></section>
+<div id="countdown" hidden></div>
+<section id="online-panel" class="modal" hidden aria-labelledby="online-title">
+  <div class="modal-card room-card">
+    <h2 id="online-title">多人連線</h2>
+    <div class="name-field room-name-field"><label for="room-name">你的暱稱</label><input id="room-name" class="player-name-input" type="text" maxlength="12" placeholder="輸入暱稱（選填）" autocomplete="nickname"></div>
+    <div class="driver-picker"><span>選擇角色</span><div id="room-driver" class="driver-options" role="group" aria-label="選擇房間角色"></div></div>
+    <div id="room-setup">
+      <button id="room-create" data-room-action class="primary">建立房間 ↗</button>
+      <form id="room-join">
+        <label for="room-code">房間碼</label>
+        <input id="room-code" maxlength="5" minlength="5" required autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button data-room-action class="secondary" type="submit">加入房間</button>
+      </form>
+    </div>
+    <div id="room-lobby" hidden>
+      <strong id="room-display"></strong>
+      <p id="room-members"></p>
+      <p id="room-hint"></p>
+      <button id="room-copy" class="secondary">複製本頁邀請連結</button>
+      <div id="room-lan" hidden aria-label="同一 Wi-Fi 邀請網址"></div>
+      <button id="room-start" data-room-action class="primary" disabled>開始比賽 ↗</button>
+    </div>
+    <p id="room-message" role="status"></p>
+    <button id="room-close" class="secondary">返回主選單</button>
+  </div>
+</section>
+<section id="pause-panel" class="modal" hidden><div class="modal-card"><small>TAKE A BREATHER</small><h2>椅子先停一下。</h2><p>喝口茶，再繼續甩。</p><button id="resume" class="primary">繼續比賽 ↗</button><button class="secondary" id="restart">重新起跑</button></div></section>
+<section id="finish" class="modal" hidden><div class="modal-card"><small>FINISH LINE / 完賽</small><h2>這條街，你坐鎮。</h2><strong id="result-time"></strong><p id="result-detail"></p><button id="again" class="primary">再甩一場 ↗</button><button class="secondary" id="home">回到街頭</button></div></section>
+<footer><div class="controls"><span><kbd>W</kbd> 加速</span><span><kbd>A</kbd><kbd>D</kbd> 轉向</span><span><kbd>J</kbd>＋轉向 甩尾集氣（放開即加速，滿格+10%）</span><span><kbd>SPACE</kbd> 道具</span><span><kbd>S</kbd> 煞車／後退</span><span><kbd>R</kbd> 回賽道</span><span><kbd>ESC</kbd> 暫停</span></div><span class="footer-note">四隻椅腳。無限可能。</span></footer>
+<div class="touch-controls"><div class="touch-group"><button data-key="KeyA" aria-label="左轉">◀</button><button data-key="KeyD" aria-label="右轉">▶</button></div><div class="touch-group touch-aux"><button data-action="item" id="touch-item" class="touch-small" aria-label="使用道具">道具</button><div class="touch-mini-row"><button data-key="KeyS" class="touch-small" aria-label="煞車或後退">煞</button><button data-action="recover" class="touch-small" aria-label="扶正回賽道">R</button></div></div><div class="touch-group"><button data-key="KeyJ" aria-label="甩尾集氣">甩</button><button data-key="KeyW" aria-label="蹬地加速">蹬</button></div></div><div id="error" hidden></div><script type="module" src="/src/main.js"></script></body></html>
