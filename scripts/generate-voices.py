@@ -5,39 +5,12 @@ from pathlib import Path
 
 OUT_DIR = Path("public/audio/voices")
 
+# macOS built-in Taiwanese Mandarin voices, one per character. Levels are matched, nothing else is altered.
+FILTER = "loudnorm=I=-16:TP=-1.5:LRA=11"
 PROFILES = {
-    # 川伯：親切沉穩的台味大叔聲線（降音高與共振峰 + 溫暖低頻）
-    "chuan-uncle": {
-        "voice": "Meijia",
-        "rate": "165",
-        "filter": (
-            "asetrate=22050*0.73,aresample=22050,atempo=1.32,"
-            "highpass=f=85,equalizer=f=180:width_type=o:width=1.4:g=3.5,"
-            "equalizer=f=3200:width_type=o:width=1.2:g=-2,"
-            "loudnorm=I=-16:TP=-1.5:LRA=11"
-        ),
-    },
-    # 8+9 男：爽朗俐落的街頭少年聲線（中低音高 + 俐落語速）
-    "89-man": {
-        "voice": "Meijia",
-        "rate": "205",
-        "filter": (
-            "asetrate=22050*0.81,aresample=22050,atempo=1.24,"
-            "highpass=f=95,equalizer=f=220:width_type=o:width=1.4:g=2,"
-            "equalizer=f=2600:width_type=o:width=1.2:g=2.5,"
-            "loudnorm=I=-16:TP=-1.5:LRA=11"
-        ),
-    },
-    # 8+9 妹：活潑清亮的少女聲線（微高音高 + 明亮人聲）
-    "89-woman": {
-        "voice": "Meijia",
-        "rate": "195",
-        "filter": (
-            "asetrate=22050*1.09,aresample=22050,atempo=0.95,"
-            "highpass=f=120,equalizer=f=3500:width_type=o:width=1.2:g=2.5,"
-            "loudnorm=I=-16:TP=-1.5:LRA=11"
-        ),
-    },
+    "chuan-uncle": {"voice": "Grandpa (中文（台灣）)", "rate": "165"},
+    "89-man": {"voice": "Reed (中文（台灣）)", "rate": "205"},
+    "89-woman": {"voice": "Shelley (中文（台灣）)", "rate": "195"},
 }
 
 LINES = [
@@ -85,7 +58,7 @@ def main():
                 [
                     "ffmpeg", "-y", "-loglevel", "error",
                     "-i", str(aiff),
-                    "-af", profile["filter"],
+                    "-af", FILTER,
                     "-ac", "1", "-ar", "24000", "-b:a", "64k",
                     str(mp3),
                 ],

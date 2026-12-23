@@ -2,18 +2,21 @@ import './style.css';
 import { GameAudio } from './game-audio.js';
 import { slots, gridPosition, aiProgress, aiFinishTime } from './race-grid.js';
 import { initOnline } from './online.js';
-import { detectPasses, driverId, drivers } from './drivers.js';
+import { buildRider } from './riders.js';
+import { detectPasses, driverId, driverRatings, drivers } from './drivers.js';
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createWorld, makeChair, makeWheelchair, makePalanquin, makeGlamChair, nearTrack, trackFrame, samples, trackLength, mesh, mat } from './world.js';
 import { ItemSystem, makeShieldMesh, rollItem } from './items.js';
 
 const $=id=>document.getElementById(id);
-const ui={menu:$('menu'),hud:$('hud'),time:$('time'),lapNum:$('lap-num'),rankNum:$('rank-num'),leaderboard:$('leaderboard'),speed:$('speed'),toast:$('toast'),boost:$('boost-fill'),boostStatus:$('boost-status'),touchItem:$('touch-item'),itemSlot:$('item-slot'),itemIcon:$('item-icon'),itemName:$('item-name'),itemHint:$('item-hint'),score:$('drift-score')};
+// Keep in sync with the touch media queries in style.css.
+const touchUI = matchMedia('(max-width: 800px), (pointer: coarse)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function pop(element, from = 1.3) {
+  if (!reducedMotion.matches) element.animate([{ scale: from }, { scale: 1 }], { duration: 200, easing: 'ease-out' });
+}
+const ui={menu:$('menu'),hud:$('hud'),time:$('time'),lapNum:$('lap-num'),rank:$('rank'),rankNum:$('rank-num'),leaderboard:$('leaderboard'),speed:$('speed'),toast:$('toast'),boost:$('boost-fill'),boostStatus:$('boost-status'),touchItem:$('touch-item'),itemSlot:$('item-slot'),itemIcon:$('item-icon'),itemName:$('item-name'),itemHint:$('item-hint'),score:$('drift-score')};
 let renderer;
 try{renderer=new T.WebGLRenderer({canvas:$('game'),antialias:true,powerPreference:'high-performance'});}catch(e){$('error').hidden=false;$('error').textContent='這台裝置無法啟動 WebGL 3D。請使用支援硬體加速的 Chrome、Edge 或 Safari。';throw e;}
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -131,13 +134,6 @@ const opponents = ['#3d7182', '#67805a', '#b07a39', '#77598a'].map(color => {
   return { root, visual, chair, wheelchair: null, palanquin: null, glamChair: null, tag, color, distance: 0, ai: true, slot: null, stun: 0, spinDir: 1, delay: 0, heldItem: null, itemTimer: 0 };
 });
 const BASE = import.meta.env.BASE_URL;
-const ktx2=new KTX2Loader().setTranscoderPath(`${BASE}basis/`).detectSupport(renderer);
-const loader=new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-function aimBone(bone,child,direction){bone.updateWorldMatrix(true,true);const a=bone.getWorldPosition(new T.Vector3()),b=child.getWorldPosition(new T.Vector3());const current=b.sub(a).normalize(),delta=new T.Quaternion().setFromUnitVectors(current,new T.Vector3(...direction).normalize());const world=bone.getWorldQuaternion(new T.Quaternion()).premultiply(delta);const parent=bone.parent.getWorldQuaternion(new T.Quaternion()).invert();bone.quaternion.copy(parent.multiply(world));bone.updateWorldMatrix(true,true);}
-function rider(source){const model=clone(source);model.scale.setScalar(1);model.position.set(0,-.54,-.06);model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});const holder=new T.Group();holder.add(model);holder.updateMatrixWorld(true);const bones={};model.traverse(o=>{if(o.isBone){const aliases={hips:'Hips',spine:'Spine',thigh_L:'LeftUpLeg',thigh_R:'RightUpLeg',calf_L:'LeftLeg',calf_R:'RightLeg',foot_L:'LeftFoot',foot_R:'RightFoot',upperarm_L:'LeftArm',upperarm_R:'RightArm',forearm_L:'LeftForeArm',forearm_R:'RightForeArm',hand_L:'LeftHand',hand_R:'RightHand'};bones[aliases[o.name]||o.name]=o;}});
- model.position.y += .51-bones.Hips.getWorldPosition(new T.Vector3()).y;holder.updateMatrixWorld(true);
- for(const [side,s]of [['Left',1],['Right',-1]]){aimBone(bones[side+'UpLeg'],bones[side+'Leg'],[s*.18,-.12,1]);aimBone(bones[side+'Leg'],bones[side+'Foot'],[s*.04,-1,.13]);aimBone(bones[side+'Arm'],bones[side+'ForeArm'],[s*.28,-1,.1]);aimBone(bones[side+'ForeArm'],bones[side+'Hand'],[s*.05,-.55,.65]);}
- const base={};for(const [name,b]of Object.entries(bones))base[name]=b.quaternion.clone();return{holder,bones,base};}
 function animateRider(p,t,speed,steer=0){
   if(!p.pose)return;
   const{bones,base}=p.pose;
@@ -149,7 +145,6 @@ function animateRider(p,t,speed,steer=0){
   bones.RightLeg.quaternion.copy(base.RightLeg).multiply(_q1.setFromAxisAngle(_axisX,-kickR*.55));
   bones.Spine.quaternion.copy(base.Spine).multiply(_q1.setFromAxisAngle(_axisZ,steer*.12));
 }
-const riderModels = new Map();
 const passOrder = new Map();
 let dialogueUntil = 0;
 let nextDialogueAt = 0;
@@ -237,6 +232,16 @@ function updateDriverButtons() {
   }
   const perk = $('solo-perk');
   if (perk) perk.textContent = drivers[selectedDriver]?.perk || '';
+  $('solo-ratings').replaceChildren(...driverRatings(selectedDriver).map(({ label, value }) => {
+    const row = document.createElement('li');
+    row.setAttribute('aria-label', `${label} ${value} / 5`);
+    const name = document.createElement('span');
+    name.textContent = label;
+    const meter = document.createElement('i');
+    meter.style.setProperty('--value', value);
+    row.append(name, meter);
+    return row;
+  }));
   renderCustomLineInputs();
 }
 
@@ -244,7 +249,11 @@ for (const picker of driverPickers) {
   for (const [id, driver] of Object.entries(drivers)) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = driver.name;
+    const icon = document.createElement('span');
+    icon.className = 'driver-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = driver.icon;
+    button.append(icon, driver.name);
     button.dataset.driver = id;
     button.disabled = true;
     button.onclick = () => {
@@ -298,245 +307,13 @@ function animateVehicle(racer, dt, speed, slide = 0) {
   }
 }
 
-function tintRider(pose, hex) {
-  pose.holder.traverse(o => {
-    if (!o.isMesh || !o.material) return;
-    if (Array.isArray(o.material)) {
-      o.material = o.material.map(m => { const c = m.clone(); c.color?.multiply(new T.Color(hex)); return c; });
-    } else {
-      const c = o.material.clone();
-      c.color?.multiply(new T.Color(hex));
-      o.material = c;
-    }
-  });
-}
-
-function addFootSlippers(bones, soleColor, strapColor) {
-  const soleMat = new T.MeshStandardMaterial({ color: soleColor, roughness: 0.55 });
-  const strapMat = new T.MeshStandardMaterial({ color: strapColor, roughness: 0.45 });
-  for (const key of ['LeftFoot', 'RightFoot']) {
-    if (!bones[key]) continue;
-    const f = new T.Group();
-    const sole = new T.Mesh(new T.BoxGeometry(0.115, 0.035, 0.27), soleMat);
-    sole.position.set(0, -0.02, 0.06);
-    f.add(sole);
-    const strap = new T.Mesh(new T.TorusGeometry(0.055, 0.015, 6, 12, Math.PI), strapMat);
-    strap.position.set(0, 0.005, 0.09);
-    f.add(strap);
-    bones[key].add(f);
-  }
-}
-
-function dress89Man(pose) {
-  const { bones, base, holder } = pose;
-  tintRider(pose, '#525660');
-  holder.scale.set(1.06, 1.02, 1.05);
-  const gold = new T.MeshStandardMaterial({ color: '#f2c752', roughness: 0.2, metalness: 0.88, emissive: '#5a3e06', emissiveIntensity: 0.2 });
-  const capBlack = new T.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.65 });
-  const redCloth = new T.MeshStandardMaterial({ color: '#b5261e', roughness: 0.7 });
-  if (bones.neck) {
-    const chain = new T.Mesh(new T.TorusGeometry(0.105, 0.015, 8, 22), gold);
-    chain.position.set(0, -0.02, 0.035);
-    chain.rotation.x = Math.PI * 0.42;
-    bones.neck.add(chain);
-    // 胸口廟會紅金護身符牌
-    const amulet = new T.Mesh(new T.BoxGeometry(0.065, 0.085, 0.015), redCloth);
-    amulet.position.set(0, -0.14, 0.11);
-    bones.neck.add(amulet);
-    const amuletBorder = new T.Mesh(new T.BoxGeometry(0.072, 0.092, 0.01), gold);
-    amuletBorder.position.set(0, -0.14, 0.108);
-    bones.neck.add(amuletBorder);
-  }
-  if (bones.head) {
-    const shadeMat = new T.MeshPhysicalMaterial({ color: '#14171a', roughness: 0.12, metalness: 0.3, clearcoat: 1 });
-    const g = new T.Group();
-    // 反戴黑金潮牌鴨舌帽（帽簷朝後）
-    const crown = new T.Mesh(new T.SphereGeometry(0.124, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), capBlack);
-    crown.position.set(0, 0.145, -0.005);
-    g.add(crown);
-    const brim = new T.Mesh(new T.BoxGeometry(0.16, 0.014, 0.12), capBlack);
-    brim.position.set(0, 0.165, -0.13);
-    brim.rotation.x = 0.16;
-    g.add(brim);
-    const badge = new T.Mesh(new T.BoxGeometry(0.045, 0.028, 0.012), gold);
-    badge.position.set(0, 0.185, 0.115);
-    g.add(badge);
-    for (const s of [-1, 1]) {
-      const lens = new T.Mesh(new T.BoxGeometry(0.056, 0.03, 0.01), shadeMat);
-      lens.position.set(s * 0.036, 0.124, 0.118);
-      g.add(lens);
-      const arm = new T.Mesh(new T.BoxGeometry(0.008, 0.008, 0.11), shadeMat);
-      arm.position.set(s * 0.068, 0.126, 0.065);
-      g.add(arm);
-    }
-    const bar = new T.Mesh(new T.BoxGeometry(0.095, 0.009, 0.01), gold);
-    bar.position.set(0, 0.138, 0.12);
-    g.add(bar);
-    bones.head.add(g);
-  }
-  addFootSlippers(bones, '#1e2024', '#c93026');
-  // 略微後仰的台客霸氣坐姿
-  if (bones.Spine && base.Spine) {
-    base.Spine.multiply(new T.Quaternion().setFromAxisAngle(_axisX, -0.08));
-    bones.Spine.quaternion.copy(base.Spine);
-  }
-}
-
-function dress89Woman(pose) {
-  const { bones, holder } = pose;
-  tintRider(pose, '#ffd1e3');
-  holder.scale.set(0.91, 0.99, 0.91);
-  if (!bones.head) return;
-  const roseGold = new T.MeshStandardMaterial({ color: '#f0b6a8', roughness: 0.2, metalness: 0.85, emissive: '#6e3a32', emissiveIntensity: 0.18 });
-  const gemMat = new T.MeshStandardMaterial({ color: '#ff7eb6', emissive: '#ff4f9a', emissiveIntensity: 0.5, roughness: 0.15 });
-  const shadeMat = new T.MeshPhysicalMaterial({ color: '#3b1c2e', roughness: 0.1, metalness: 0.25, clearcoat: 1 });
-  const blondeHair = new T.MeshStandardMaterial({ color: '#d8a96a', roughness: 0.58 });
-  const head = new T.Group();
-  // 飄逸金棕長髮 + 可愛高雙馬尾（追尾視角一眼認出是妹子）
-  const hairCap = new T.Mesh(new T.SphereGeometry(0.124, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), blondeHair);
-  hairCap.position.set(0, 0.145, -0.012);
-  head.add(hairCap);
-  const hairTails = [];
-  for (const s of [-1, 1]) {
-    const tie = new T.Mesh(new T.TorusGeometry(0.025, 0.008, 6, 12), gemMat);
-    tie.position.set(s * 0.105, 0.195, -0.065);
-    tie.rotation.y = s * 0.6;
-    head.add(tie);
-    const tail = new T.Group();
-    tail.position.set(s * 0.115, 0.19, -0.075);
-    const upper = new T.Mesh(new T.CylinderGeometry(0.032, 0.044, 0.24, 8), blondeHair);
-    upper.position.set(s * 0.025, -0.11, -0.03);
-    upper.rotation.z = s * 0.18;
-    tail.add(upper);
-    const lower = new T.Mesh(new T.ConeGeometry(0.046, 0.22, 8), blondeHair);
-    lower.position.set(s * 0.045, -0.31, -0.05);
-    lower.rotation.z = Math.PI + s * 0.12;
-    tail.add(lower);
-    head.add(tail);
-    hairTails.push(tail);
-  }
-  pose.hairTails = hairTails;
-  // 玫瑰金小皇冠髮箍
-  const band = new T.Mesh(new T.TorusGeometry(0.095, 0.008, 8, 20), roseGold);
-  band.position.set(0, 0.215, 0.01);
-  band.rotation.x = Math.PI / 2 - 0.18;
-  head.add(band);
-  for (const [x, y, z, h] of [[-0.045, 0.245, 0.075, 0.045], [0, 0.258, 0.088, 0.068], [0.045, 0.245, 0.075, 0.045]]) {
-    const spike = new T.Mesh(new T.ConeGeometry(0.018, h, 4), roseGold);
-    spike.position.set(x, y, z);
-    head.add(spike);
-  }
-  const gem = new T.Mesh(new T.OctahedronGeometry(0.015), gemMat);
-  gem.position.set(0, 0.248, 0.098);
-  head.add(gem);
-  // 大圓圈耳環 + 時尚墨鏡
-  for (const s of [-1, 1]) {
-    const hoop = new T.Mesh(new T.TorusGeometry(0.028, 0.0045, 6, 16), roseGold);
-    hoop.position.set(s * 0.105, 0.072, 0.005);
-    hoop.rotation.y = Math.PI / 2;
-    head.add(hoop);
-    const lens = new T.Mesh(new T.CylinderGeometry(0.028, 0.024, 0.01, 12), shadeMat);
-    lens.position.set(s * 0.036, 0.122, 0.116);
-    lens.rotation.x = Math.PI / 2;
-    head.add(lens);
-  }
-  const bridge = new T.Mesh(new T.BoxGeometry(0.024, 0.006, 0.008), roseGold);
-  bridge.position.set(0, 0.126, 0.118);
-  head.add(bridge);
-  bones.head.add(head);
-  addFootSlippers(bones, '#f9eef3', '#ff7eb6');
-}
-
-function dressUncle(pose) {
-  const { bones, base, holder } = pose;
-  tintRider(pose, '#e8dbc2');
-  holder.scale.set(1.06, 0.96, 1.08);
-  const whiteHair = new T.MeshStandardMaterial({ color: '#e6e8eb', roughness: 0.85 });
-  const goldFrame = new T.MeshStandardMaterial({ color: '#d8b464', roughness: 0.28, metalness: 0.8 });
-  const lensMat = new T.MeshPhysicalMaterial({ color: '#d8eeff', roughness: 0.1, transparent: true, opacity: 0.42, clearcoat: 1 });
-  const towelMat = new T.MeshStandardMaterial({ color: '#f3efe3', roughness: 0.92 });
-  const towelStripe = new T.MeshStandardMaterial({ color: '#4d7a94', roughness: 0.9 });
-  addFootSlippers(bones, '#f2f0e6', '#2566b5');
-
-  if (bones.head) {
-    const head = new T.Group();
-    // 銀白阿伯髮（兩側與後腦白髮環 + 頭頂稀疏銀絲，從背後追尾視角一眼就認出是老人）
-    const backHair = new T.Mesh(new T.SphereGeometry(0.122, 14, 12, 0, Math.PI * 2, 0.25, Math.PI * 0.52), whiteHair);
-    backHair.position.set(0, 0.13, -0.015);
-    head.add(backHair);
-    for (const s of [-1, 1]) {
-      const sideburn = new T.Mesh(new T.BoxGeometry(0.03, 0.085, 0.065), whiteHair);
-      sideburn.position.set(s * 0.105, 0.105, 0.015);
-      head.add(sideburn);
-      // 銀白粗眉
-      const brow = new T.Mesh(new T.BoxGeometry(0.036, 0.012, 0.014), whiteHair);
-      brow.position.set(s * 0.036, 0.148, 0.108);
-      brow.rotation.z = -s * 0.12;
-      head.add(brow);
-      // 金絲圓框老花眼鏡
-      const rim = new T.Mesh(new T.TorusGeometry(0.026, 0.004, 8, 18), goldFrame);
-      rim.position.set(s * 0.036, 0.122, 0.116);
-      head.add(rim);
-      const lens = new T.Mesh(new T.CircleGeometry(0.024, 16), lensMat);
-      lens.position.set(s * 0.036, 0.122, 0.116);
-      head.add(lens);
-      // 鏡腳
-      const temple = new T.Mesh(new T.BoxGeometry(0.005, 0.005, 0.105), goldFrame);
-      temple.position.set(s * 0.064, 0.124, 0.065);
-      head.add(temple);
-    }
-    const bridge = new T.Mesh(new T.BoxGeometry(0.022, 0.005, 0.005), goldFrame);
-    bridge.position.set(0, 0.124, 0.118);
-    head.add(bridge);
-    // 慈祥白八字鬍 + 下巴白鬍
-    for (const s of [-1, 1]) {
-      const stache = new T.Mesh(new T.BoxGeometry(0.038, 0.015, 0.016), whiteHair);
-      stache.position.set(s * 0.02, 0.072, 0.114);
-      stache.rotation.z = -s * 0.24;
-      head.add(stache);
-    }
-    const goatee = new T.Mesh(new T.SphereGeometry(0.024, 8, 6), whiteHair);
-    goatee.position.set(0, 0.036, 0.106);
-    goatee.scale.set(1.15, 0.85, 0.75);
-    head.add(goatee);
-    bones.head.add(head);
-  }
-
-  // 台灣公園阿伯標配：掛在脖子上的白色條紋毛巾
-  if (bones.neck) {
-    const towel = new T.Group();
-    const collar = new T.Mesh(new T.TorusGeometry(0.095, 0.024, 8, 16, Math.PI * 1.45), towelMat);
-    collar.position.set(0, 0.01, -0.005);
-    collar.rotation.set(Math.PI / 2, 0, Math.PI * 0.78);
-    towel.add(collar);
-    for (const s of [-1, 1]) {
-      const tail = new T.Mesh(new T.BoxGeometry(0.068, 0.24, 0.024), towelMat);
-      tail.position.set(s * 0.088, -0.11, 0.095);
-      tail.rotation.x = -0.18;
-      towel.add(tail);
-      const stripe = new T.Mesh(new T.BoxGeometry(0.069, 0.022, 0.026), towelStripe);
-      stripe.position.set(s * 0.088, -0.19, 0.11);
-      stripe.rotation.x = -0.18;
-      towel.add(stripe);
-    }
-    bones.neck.add(towel);
-  }
-
-  // 微微前傾的阿伯坐姿
-  if (bones.Spine && base.Spine) {
-    base.Spine.multiply(new T.Quaternion().setFromAxisAngle(_axisX, 0.14));
-    bones.Spine.quaternion.copy(base.Spine);
-  }
-}
-
 function showDriver(racer, id) {
-  if (!riderModels.has(id) || racer.driver === id) return;
+  if (racer.driver === id) return;
   racer.poses ??= new Map();
   if (!racer.poses.has(id)) {
-    const pose = rider(riderModels.get(id));
-    if (id === 'chuan-uncle') dressUncle(pose);
-    else if (id === '89-man') dress89Man(pose);
-    else if (id === '89-woman') dress89Woman(pose);
+    const pose = racer === player
+      ? buildRider(id, drivers[id].accent, touchUI.matches ? .75 : 1)
+      : buildRider(id, racer.color, .5);
     racer.poses.set(id, pose);
     racer.visual.add(pose.holder);
   }
@@ -567,10 +344,11 @@ function showDriver(racer, id) {
 }
 
 try {
-  await Promise.all(Object.entries(drivers).map(async ([id, driver]) => {
-    const gltf = await loader.loadAsync(`${BASE}models/${driver.model}.glb`);
-    riderModels.set(id, gltf.scene);
-  }));
+  // The outfits have printed characters, so give the web font a moment before drawing them.
+  await Promise.race([
+    document.fonts.load('900 100px "Noto Sans TC"', '甩椅').catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 2500)),
+  ]);
   showDriver(player, selectedDriver);
   for (const picker of driverPickers) {
     for (const button of picker.children) button.disabled = false;
@@ -582,7 +360,7 @@ try {
 } catch (error) {
   console.error(error);
   $('error').hidden = false;
-  $('error').textContent = '人物模型載入失敗，請重新整理頁面。';
+  $('error').textContent = '人物模型建立失敗，請重新整理頁面。';
 }
 
 let onlineRoom = null;
@@ -661,6 +439,26 @@ function moveOpponents(dt, seconds) {
   }
 }
 
+function renderResults({ place, title, time, detail = '', stats, record = false }) {
+  $('result-place').hidden = place == null;
+  $('result-place').dataset.place = place ?? '';
+  $('result-place-num').textContent = place ?? '';
+  $('result-title').textContent = title;
+  if (time != null) $('result-time').textContent = formatTime(time);
+  $('result-detail').textContent = detail;
+  $('result-detail').hidden = !detail;
+  $('result-record').hidden = !record;
+  $('result-stats').replaceChildren(...stats.map(([label, value]) => {
+    const cell = document.createElement('div');
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    cell.append(term, description);
+    return cell;
+  }));
+}
+
 function showOnlineResults() {
   const localFinish = onlineRoom.players.find(p => p.slot === onlineRoom.slot)?.finish;
   const raceTime = Date.now() - raceDeadline;
@@ -668,12 +466,22 @@ function showOnlineResults() {
   finishes.push(...opponents.filter(racer => racer.ai)
     .map(racer => aiFinishTime(racer.slot, trackLength))
     .filter(time => time <= raceTime));
-  const place = localFinish == null ? '' : `第 ${1 + finishes.filter(time => time < localFinish).length} 名 · `;
-  if (localFinish != null) $('result-time').textContent = formatTime(localFinish / 1000);
-  $('result-detail').textContent = `${place}${finishes.length}/${slots.length} 位完賽 · 甩尾得分 ${Math.floor(score)} PT`;
-  $('again').hidden = onlineRoom.slot !== onlineRoom.host;
-  $('again').textContent = '回房間再比一場 ↗';
-  $('home').textContent = '離開房間';
+  const place = localFinish == null ? null : 1 + finishes.filter(time => time < localFinish).length;
+  const isHost = onlineRoom.slot === onlineRoom.host;
+  renderResults({
+    place,
+    title: place === 1 ? '街頭冠軍' : '完賽，辛苦了！',
+    time: localFinish == null ? null : localFinish / 1000,
+    detail: isHost ? '' : '等房主帶大家回房間，就能再比一場。',
+    stats: [
+      ['完賽人數', `${finishes.length}/${slots.length}`],
+      ['得分', `${Math.floor(score).toLocaleString()} PT`],
+      ['道具命中', `${itemHits} 次`],
+    ],
+  });
+  $('again').hidden = !isHost;
+  $('again').textContent = '回房間再比一場';
+  $('home').textContent = '離開房間，回首頁';
 }
 
 function updateItemUI() {
@@ -682,7 +490,7 @@ function updateItemUI() {
   ui.itemSlot.classList.toggle('empty', !has);
   ui.itemIcon.textContent = has ? heldItem.icon : '?';
   ui.itemName.textContent = has ? heldItem.name : '吃金色箱子拿道具';
-  ui.itemHint.textContent = has ? `${heldItem.hint} · SPACE` : 'SPACE 施放';
+  ui.itemHint.textContent = has ? (touchUI.matches ? heldItem.hint : `${heldItem.hint} · SPACE`) : 'SPACE 施放';
   if (ui.touchItem) {
     ui.touchItem.textContent = has ? `${heldItem.icon} 施放` : '道具';
     ui.touchItem.classList.toggle('ready', has);
@@ -717,7 +525,6 @@ function useItem() {
     milkTeaTimer = 2.2;
     boost = Math.min(100, boost + 45);
     gameAudio?.cue('boost');
-    shake = Math.max(shake, 0.2);
     toast('🧋 早餐店大冰奶！無敵暴衝！');
     speakDriverLine('boost', { force: true, cooldown: 3.5 });
   } else if (item.id === 'shield') {
@@ -814,11 +621,12 @@ function start(){reset();
   $('pause-panel').querySelector('h2').textContent = multiplayer ? '連線比賽進行中' : '椅子先停一下。';
   $('pause').setAttribute('aria-label', multiplayer ? '比賽選單' : '暫停');
   $('pause-panel').querySelector('p').textContent = multiplayer ? '其他玩家仍在比賽，計時會繼續。' : '喝口茶，再繼續甩。';
-  $('restart').textContent = multiplayer ? '離開房間' : '重新起跑';
+  $('restart').hidden = multiplayer;
+  $('quit').textContent = multiplayer ? '離開房間，回首頁' : '回首頁';
   $('again').hidden = false;
-  $('again').textContent = '再甩一場 ↗';
-  $('home').textContent = '回到街頭';
-camera.position.copy(player.pos).add(_camOffset.set(-Math.sin(player.yaw)*5.2,2.85,-Math.cos(player.yaw)*5.2));state='countdown';count=3.5;ui.menu.hidden=true;ui.hud.hidden=false;$('finish').hidden=true;$('pause-panel').hidden=true;document.body.classList.add('playing');$('countdown').hidden=false;if(soundEnabled)ensureAudio();}
+  $('again').textContent = '再甩一場';
+  $('home').textContent = '回首頁';
+Object.assign(view,{yaw:player.yaw,distance:5.2,fov:48});state='countdown';count=3.5;ui.menu.hidden=true;ui.hud.hidden=false;$('finish').hidden=true;$('pause-panel').hidden=true;document.body.classList.add('playing');$('countdown').hidden=false;document.activeElement?.blur();if(soundEnabled)ensureAudio();}
 function pause(){
   stopVoice();
   document.body.classList.remove('boosting');
@@ -830,8 +638,8 @@ function pause(){
     return;
   }
 if(state==='racing'||state==='countdown'){previous=state;state='paused';$('pause-panel').hidden=false;keys.clear();resetJoystick();}else if(state==='paused'){state=previous;$('pause-panel').hidden=true;}}
-function home(){state='menu';reset();ui.menu.hidden=false;ui.hud.hidden=true;$('finish').hidden=true;$('pause-panel').hidden=true;$('countdown').hidden=true;document.body.classList.remove('playing','boosting');}
-$('start').onclick=start;$('again').onclick=()=>onlineRoom ? online.lobby() : start();$('restart').onclick=()=>onlineRoom ? online.leave() : start();$('home').onclick=()=>onlineRoom ? online.leave() : home();$('resume').onclick=pause;$('pause').onclick=pause;
+function home(){state='menu';stopVoice();keys.clear();resetJoystick();reset();camera.fov=48;camera.updateProjectionMatrix();ui.menu.hidden=false;ui.hud.hidden=true;$('finish').hidden=true;$('pause-panel').hidden=true;$('countdown').hidden=true;document.body.classList.remove('playing','boosting','boost-full');}
+$('start').onclick=start;$('again').onclick=()=>onlineRoom ? online.lobby() : start();$('restart').onclick=start;$('home').onclick=$('quit').onclick=()=>onlineRoom ? online.leave() : home();$('resume').onclick=pause;$('pause').onclick=pause;
 document.addEventListener('pointerdown', e => {
   const details = document.querySelector('.audio-settings');
   if (details?.open && !details.contains(e.target)) details.open = false;
@@ -845,12 +653,37 @@ addEventListener('keydown',e=>{
     return;
   }
   if(typing)return;
-  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  // Menus and dialogs need Space and arrows for their own buttons.
+  const driving = (state==='racing'||state==='countdown') && $('pause-panel').hidden;
+  if(driving&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   if(e.repeat&&['KeyR','Space'].includes(e.code))return;
   if(e.code==='Space'&&state==='racing'&&$('pause-panel').hidden){useItem();return;}
   if(e.code==='KeyR'&&state==='racing'&&$('pause-panel').hidden)recover();
   if($('pause-panel').hidden)keys.add(e.code);
 });addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>{keys.clear();if(!onlineRoom&&(state==='racing'||state==='countdown'))pause();});document.addEventListener('visibilitychange',()=>{if(!onlineRoom&&document.hidden&&(state==='racing'||state==='countdown'))pause();});
+document.addEventListener('click', event => {
+  if (event.target.closest('button, summary')) gameAudio?.cue('click');
+});
+const modals = [$('online-panel'), $('pause-panel'), $('finish')];
+let openModal = null;
+let focusBeforeModal = null;
+function syncModalFocus() {
+  const current = modals.find(modal => !modal.hidden) ?? null;
+  if (current === openModal) return;
+  if (!openModal) focusBeforeModal = document.activeElement;
+  openModal = current;
+  for (const element of [ui.menu, ui.hud, document.querySelector('.touch-controls')]) element.inert = Boolean(current);
+  if (!current) {
+    if (!ui.menu.hidden && focusBeforeModal?.isConnected) focusBeforeModal.focus();
+    return;
+  }
+  // The finish card takes focus itself: a late Space press for an item must not restart the race.
+  const target = current.id === 'finish' ? null : current.querySelector('.primary:not(:disabled)');
+  (target ?? current.querySelector('.modal-card')).focus({ preventScroll: true });
+}
+const modalObserver = new MutationObserver(syncModalFocus);
+for (const modal of modals) modalObserver.observe(modal, { attributes: true, attributeFilter: ['hidden'] });
+syncModalFocus();
 let touchSteer = 0, touchThrottle = false, touchBrake = false, joyPointer = null;
 function resetJoystick() {
   joyPointer = null;
@@ -922,7 +755,7 @@ for(const b of document.querySelectorAll('[data-action="item"]')){
     useItem();
   };
 }
-function recover(){const t=progress+.004;const f=trackFrame(t,-.5);player.pos.copy(f.p);player.yaw=f.yaw;player.vel.set(0,0,0);player.speed=0;player.flip=0;player.slip=player.slide=0;player.drift=false;resetDialogue();nextDialogueAt=elapsed+2;toast('扶好椅子，再來！');}
+function recover(){boost=autoBoostTimer=0;autoBoostPower=1;player.turbo=false;const t=progress+.004;const f=trackFrame(t,-.5);player.pos.copy(f.p);player.yaw=f.yaw;player.vel.set(0,0,0);player.speed=0;player.flip=0;player.slip=player.slide=0;player.drift=false;resetDialogue();nextDialogueAt=elapsed+2;toast('扶好椅子，再來！');}
 let activeVoice = null;
 function stopVoice() {
   gameAudio?.stopVoice();
@@ -965,7 +798,10 @@ function speakFallback(line, driver) {
   utterance.pitch = driver.pitch;
   utterance.rate = player.driver === '89-woman' ? .94 : 1.04;
   utterance.volume = .76;
-  const voice = speechSynthesis.getVoices().find(item => item.lang.toLowerCase() === 'zh-tw');
+  const voices = speechSynthesis.getVoices().filter(item => item.lang.toLowerCase().replace('_', '-') === 'zh-tw');
+  const matching = voices.find(item => item.name.startsWith(driver.voice));
+  if (matching) utterance.pitch = 1; // Already the right voice; pitch only disguises a generic one.
+  const voice = matching ?? voices[0];
   if (voice) utterance.voice = voice;
   activeVoice = utterance;
   utterance.onend = utterance.onerror = () => {
@@ -1164,7 +1000,7 @@ function effects(dt) {
   }
 }
 function update(dt){
-const isMobileAutoGas = () => matchMedia('(max-width: 800px)').matches;
+const isMobileAutoGas = () => touchUI.matches;
 const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (isMobileAutoGas() && !keys.has('KeyS') && !keys.has('ArrowDown') && !touchBrake);
  const brake = keys.has('KeyS') || keys.has('ArrowDown') || touchBrake;
  const keySteer = Number(keys.has('KeyA') || keys.has('ArrowLeft')) - Number(keys.has('KeyD') || keys.has('ArrowRight'));
@@ -1193,7 +1029,6 @@ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (is
    autoBoostTimer = 1.8 * (boost / 100) * autoBoostPower;
    score += full ? 300 : Math.round(boost * 2.2);
    gameAudio?.cue('miniTurbo');
-   shake = Math.max(shake, full ? 0.18 : 0.1);
    itemSystem.burst(player.pos, full ? '#ffe066' : '#ff9f43', full ? 16 : 9);
    toast(full ? '⚡ 滿氣完美噴射 (+10%)！' : '🔥 甩尾噴射！', full ? 1.4 : 0.9);
    if (full) speakDriverLine('boost', { cooldown: 4.5 });
@@ -1316,7 +1151,6 @@ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (is
      boost = Math.max(boost, 52);
      score += 60;
      gameAudio?.cue('miniTurbo');
-     shake = Math.max(shake, 0.14);
      itemSystem.burst(bp.pos, '#58f2ff', 10);
      toast('⚡ 加速帶衝刺！', 0.9);
    }
@@ -1402,7 +1236,15 @@ function finish(){gameAudio?.setPlaybackRate(1);gameAudio?.cue('finish');stopVoi
 let best=Infinity;try{best=Number(localStorage.getItem('chair-best'))||Infinity;if(elapsed<best)localStorage.setItem('chair-best',String(elapsed));}catch{}
 const place = 1 + opponents.filter(racer => racer.distance > lap + progress).length;
 const title = itemHits >= 3 ? '藍白拖狙擊王' : place === 1 && score >= 1500 ? '民生街椅神' : place === 1 ? '街頭冠軍' : score >= 1200 ? '甩尾藝術家' : '早安圖快遞員';
-$('result-detail').textContent=`第 ${place} 名「${title}」· 得分 ${Math.floor(score).toLocaleString()} PT · 道具命中 ${itemHits} 次 · ${elapsed<best?'刷新個人最佳！':'個人最佳 '+formatTime(best)}`;}
+const record = elapsed < best;
+renderResults({
+  place, title, time: elapsed, record,
+  stats: [
+    ['得分', `${Math.floor(score).toLocaleString()} PT`],
+    ['道具命中', `${itemHits} 次`],
+    ['個人最佳', formatTime(record ? elapsed : best)],
+  ],
+});}
 function formatTime(t){const min=Math.floor(t/60),sec=Math.floor(t%60),cent=Math.floor((t%1)*100);return`${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}.${String(cent).padStart(2,'0')}`;}
 let lastLapText='',lastRankText='',lastBoostStatus='',lastBoardKey='';
 function updateLeaderboard() {
@@ -1435,9 +1277,13 @@ function updateLeaderboard() {
   const key = rows.map(r => `${r.slot}:${r.kind}:${r.name}:${r.tag}`).join('|');
   if (key === lastBoardKey) return;
   lastBoardKey = key;
+  // Small screens only show the three racers around the player.
+  const mine = rows.findIndex(r => r.kind === 'me');
+  const nearStart = Math.max(0, Math.min(mine - 1, rows.length - 3));
   ui.leaderboard.replaceChildren(...rows.map((r, idx) => {
     const li = document.createElement('li');
     li.className = r.kind;
+    if (idx >= nearStart && idx < nearStart + 3) li.classList.add('near');
     const pos = document.createElement('span');
     pos.className = 'lb-pos';
     pos.textContent = String(idx + 1);
@@ -1464,11 +1310,12 @@ function hud(force=false){
   ui.boost.style.width=boost+'%';
   ui.score.textContent=Math.floor(score)+' PT';
   const place = String(1 + opponents.filter(racer => racer.distance > lap + progress).length);
-  if(place!==lastRankText){ui.rankNum.textContent=place;lastRankText=place;}
+  if(place!==lastRankText){ui.rankNum.textContent=place;ui.rank.dataset.place=place;pop(ui.rankNum);lastRankText=place;}
   updateLeaderboard();
   const boosting = state === 'racing' && player.turbo;
   const boostFull = state === 'racing' && !boosting && boost >= 100;
-  const boostStatusText = milkTeaTimer > 0 ? '🧋 大冰奶無敵暴衝！' : boosting ? (autoBoostPower > 1 ? '⚡ 滿氣噴射 (+10%)！' : '🔥 甩尾噴射中！') : boostFull ? '⚡ 滿格！放開 J 享 +10% 加速' : boost >= 8 ? '放開 J 立即釋放加速' : '按住 J 甩尾集氣，放開加速';
+  const driftKey = touchUI.matches ? '甩尾鍵' : ' J ';
+  const boostStatusText = milkTeaTimer > 0 ? '🧋 大冰奶無敵暴衝！' : boosting ? (autoBoostPower > 1 ? '⚡ 滿氣噴射 (+10%)！' : '🔥 甩尾噴射中！') : boostFull ? `⚡ 滿格！放開${driftKey}衝刺 +10%` : boost >= 8 ? `放開${driftKey}立即加速` : `按住${driftKey}集氣，放開加速`;
   if(boostStatusText!==lastBoostStatus){ui.boostStatus.textContent=boostStatusText;lastBoostStatus=boostStatusText;}
   document.body.classList.toggle('boosting', boosting);
   document.body.classList.toggle('boost-full', boostFull);
@@ -1491,11 +1338,11 @@ const mapBg=document.createElement('canvas');mapBg.width=240;mapBg.height=170;
   const bg=mapBg.getContext('2d');
   bg.beginPath();
   samples.forEach((p,i)=>i?bg.lineTo(mapSx(p.x),mapSz(p.z)):bg.moveTo(mapSx(p.x),mapSz(p.z)));
-  bg.strokeStyle='#14281f99';bg.lineWidth=14;bg.stroke();
-  bg.strokeStyle='#efe8d077';bg.lineWidth=1;bg.stroke();
+  bg.lineJoin='round';bg.strokeStyle='#fff6e0';bg.lineWidth=14;bg.stroke();
+  bg.strokeStyle='#4a3d35';bg.lineWidth=9;bg.stroke();
   const s0=trackFrame(0,-4.5).p,s1=trackFrame(0,4.5).p;
   bg.beginPath();bg.moveTo(mapSx(s0.x),mapSz(s0.z));bg.lineTo(mapSx(s1.x),mapSz(s1.z));
-  bg.strokeStyle='#f5efe0';bg.lineWidth=3;bg.stroke();
+  bg.strokeStyle='#d7261e';bg.lineWidth=5;bg.stroke();
 }
 function drawMap(){
   mc.clearRect(0,0,240,170);
@@ -1510,13 +1357,13 @@ function drawMap(){
     }
   }
   const px=mapSx(player.pos.x),pz=mapSz(player.pos.z),sin=Math.sin(player.yaw),cos=Math.cos(player.yaw);
-  mc.fillStyle='#edbe82';
+  mc.fillStyle='#ffd23f';mc.strokeStyle='#1b1512';mc.lineWidth=3;
   mc.beginPath();
   mc.moveTo(px+sin*7.5,pz+cos*7.5);
   mc.lineTo(px-sin*4.5-cos*4.5,pz-cos*4.5+sin*4.5);
   mc.lineTo(px-sin*4.5+cos*4.5,pz-cos*4.5-sin*4.5);
   mc.closePath();
-  mc.fill();
+  mc.stroke();mc.fill();
 }
 const itemRacers = [
   { isPlayer: true, slot: 0, pos: player.pos, active: true, finished: false },
@@ -1573,7 +1420,7 @@ const itemHooks = {
   },
 };
 
-const cameraTarget=new T.Vector3(),cameraPos=new T.Vector3();let last=performance.now()/1000;reset();
+const cameraTarget=new T.Vector3(),cameraPos=new T.Vector3(),view={yaw:0,distance:5.2,fov:48};let last=performance.now()/1000;reset();
 function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(now-last,.15);last=now;
  if(state==='racing'){
    for (const r of opponents) {
@@ -1614,7 +1461,7 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
    if (!holdingW) earlyThrottle = false;
    const digit=Math.min(3,Math.ceil(count));
    $('countdown').textContent=digit>0?digit:'蹬！';
-   if(digit!==lastCount){beep(digit>0?450:850);lastCount=digit;}
+   if(digit!==lastCount){pop($('countdown'),1.5);beep(digit>0?450:850);lastCount=digit;}
    if(count < (onlineRoom ? 0 : -.6)){
      if(onlineRoom && lastCount !== 0){beep(850);lastCount=0;}
      state='racing';$('countdown').hidden=true;
@@ -1624,7 +1471,6 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
        boost = 64;
        score += 150;
        gameAudio?.cue('miniTurbo');
-       shake = 0.16;
        itemSystem.burst(player.pos, '#ffe066', 14);
        toast('🚀 完美起步！+150 PT', 1.5);
      } else {
@@ -1633,24 +1479,40 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
      speakDriverLine('start', { force: true, cooldown: 3.5 });
    }
  }
- if(state==='menu'||state==='loading'){const p=player.pos;const a=.15+Math.sin(now*.12)*.07;cameraPos.set(p.x+3.5+Math.sin(a),2.1,p.z+3.9);cameraTarget.copy(p).add(_camOffset.set(-1.5,.8,1.15));camera.position.lerp(cameraPos,1-Math.exp(-dt*3));camera.lookAt(cameraTarget);animateRider(player,0,0);}
+ if(state==='menu'||state==='loading'){const p=player.pos;const a=.15+Math.sin(now*.12)*.07;
+ opponents[0].root.visible=false; // This rival parks right in front of the player; reset() brings them back.
+ // Frame the chosen driver in whatever space the menu panel leaves free.
+ if(camera.aspect<.8){cameraPos.set(p.x+3+Math.sin(a),2,p.z+4.6);_camOffset.set(0,-.15,0);}
+ else if(innerHeight<=500){cameraPos.set(p.x+3.4+Math.sin(a),2,p.z+4);_camOffset.set(1.15,.8,-1);}
+ else{cameraPos.set(p.x+3.5+Math.sin(a),2.1,p.z+3.9);_camOffset.set(-1.3,.8,1);}
+ cameraTarget.copy(p).add(_camOffset);camera.position.lerp(cameraPos,1-Math.exp(-dt*3));camera.lookAt(cameraTarget);animateRider(player,0,0);}
  else{const heading=player.yaw;
  const angle=Math.atan2(player.vel.x,player.vel.z)-heading;
  const slipWeight=T.MathUtils.smoothstep(Math.abs(player.slip),1,9)*.72;
  const viewYaw=heading+Math.atan2(Math.sin(angle),Math.cos(angle))*slipWeight;
- _back.set(-Math.sin(viewYaw),0,-Math.cos(viewYaw));cameraPos.copy(player.pos).addScaledVector(_back,5.2+player.speed*.09);cameraPos.y=2.85;
- if (shake > 0) {
-   cameraPos.x += (Math.random() - 0.5) * shake * 0.65;
-   cameraPos.y += (Math.random() - 0.5) * shake * 0.45;
- }
- camera.position.lerp(cameraPos,1-Math.exp(-dt*4));cameraTarget.copy(player.pos).add(_camOffset.set(0,.95,0)).addScaledVector(_back,-1.6);camera.lookAt(cameraTarget);camera.fov=T.MathUtils.lerp(camera.fov,48+player.speed*.48+(state==='racing'&&player.turbo?8:0),dt*3);camera.updateProjectionMatrix();}
+ // The camera is fixed to the chair and only its angle, distance and lens are eased. Chasing the
+ // chair's position instead makes the view lurch back and forth with every boost.
+ const ease=rate=>1-Math.exp(-dt*rate);
+ const calm=reducedMotion.matches;
+ view.yaw+=Math.atan2(Math.sin(viewYaw-view.yaw),Math.cos(viewYaw-view.yaw))*ease(6);
+ const pace=1-Math.exp(-player.speed/7);
+ view.distance+=(5.2+pace*3.8-view.distance)*ease(1.2);
+ view.fov+=(48+pace*7+(!calm&&state==='racing'&&player.turbo?2:0)-view.fov)*ease(1.5);
+ _back.set(-Math.sin(view.yaw),0,-Math.cos(view.yaw));
+ camera.position.copy(player.pos).addScaledVector(_back,view.distance);camera.position.y=2.85;
+ cameraTarget.copy(player.pos).add(_camOffset.set(0,.95,0)).addScaledVector(_back,-1.6);
+ if(shake>0&&!calm)camera.position.y+=Math.sin(now*38)*shake*.16; // Bumps only nudge the view up and down.
+ camera.lookAt(cameraTarget);
+ if(Math.abs(camera.fov-view.fov)>.001){camera.fov=view.fov;camera.updateProjectionMatrix();}}
  gameAudio?.update(dt, {
    racing: state === 'racing',
    paused: state === 'paused' || !$('pause-panel').hidden,
    speed: player.speed,
-   pedaling: keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (matchMedia('(max-width: 800px)').matches && !touchBrake),
+   pedaling: keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (touchUI.matches && !touchBrake),
    boosting: state === 'racing' && player.turbo,
    speaking: Boolean(activeVoice || gameAudio?.speaking),
+   drifting: player.drift,
+   charge: boost,
  });
  updatePassDialogue();updateScrapeAudio();sun.position.copy(player.pos).add(_sunOffset);sun.target.position.copy(player.pos);hud();renderer.render(scene,camera);
 }

@@ -1,46 +1,185 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#17221e"><title>塑膠椅甩尾｜CHAIR CLUB</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E🪑%3C/text%3E%3C/svg%3E"></head>
-<body><canvas id="game"></canvas><div class="vignette"></div><div class="speed-lines" aria-hidden="true"></div>
-<header><a class="brand" href="./" aria-label="返回首頁"><span class="brand-icon">CC<span>↗</span></span><span>CHAIR CLUB<small>台灣街頭競速俱樂部</small></span></a><div class="edition"><i></i> 可玩原型 <span>VOL. 001</span></div><button class="sound" id="sound" aria-label="關閉聲音">聲音 ON</button>
-<details class="audio-settings"><summary>音量</summary><div class="audio-panel">
-<label for="music-volume">背景音樂 <output id="music-value">22%</output></label>
-<input id="music-volume" type="range" min="0" max="100" value="22">
-<label for="effects-volume">競速音效 <output id="effects-value">65%</output></label>
-<input id="effects-volume" type="range" min="0" max="100" value="65">
-<label class="voice-option"><input id="voice-enabled" type="checkbox" checked>角色語音配音</label>
-<p id="audio-status" role="status"></p>
-<small>Funkorama — Kevin MacLeod<br><a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474" target="_blank" rel="noopener">音樂來源</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
-</div></details></header>
-<main id="menu"><div class="eyebrow"><span>塑膠椅甩尾</span> TAIWAN STREET CIRCUIT</div><h1>坐好。<br>要<span class="outline">甩</span>了<span class="dot">。</span></h1><p class="intro">沒有引擎，只有腳力。<br>把塑膠椅，坐成街頭傳說。</p><div class="name-field"><label for="solo-name">你的暱稱</label><input id="solo-name" class="player-name-input" type="text" maxlength="12" placeholder="輸入暱稱（選填）" autocomplete="nickname"></div><div class="driver-picker"><span>選擇角色</span><div id="solo-driver" class="driver-options" role="group" aria-label="選擇角色"></div><small id="solo-perk" class="driver-perk"></small></div><details class="custom-lines-box"><summary>自訂台詞（留空用預設）</summary><div id="custom-lines-list"></div><button type="button" id="reset-lines" class="reset-lines-btn">恢復預設台詞</button></details><div class="theme-picker"><span>街頭時段</span><div class="theme-options" role="group" aria-label="選擇時段"><button type="button" data-theme="day" aria-pressed="true">☀️ 午後金光</button><button type="button" data-theme="night" aria-pressed="false">🌃 霓虹夜市</button></div></div><div class="menu-actions"><button id="start" class="primary" disabled><span id="startLabel">準備街道中…</span><span>↗</span></button><button id="online" class="online-button" disabled>多人連線 ↗</button></div></main>
-<div id="scene-label"><span class="label-line"></span><div><span id="scene-title">民生大夜市・午後 4:30</span><small>M I N S H E N G &nbsp; C I R C U I T</small></div></div>
-<section id="hud" hidden><div class="race-top"><div class="lap"><small>LAP / 圈數</small><strong id="lap"><span id="lap-num">01</span><span> / 03</span></strong></div><div class="timer"><small>RACE TIME</small><strong id="time">00:00.00</strong></div><button id="pause" aria-label="暫停">Ⅱ</button></div><div id="final-lap-banner" hidden>FINAL LAP · 最後一圈！</div><div id="item-slot" class="empty" aria-live="polite"><span id="item-icon">?</span><div><strong id="item-name">吃金色箱子拿道具</strong><small id="item-hint">SPACE 施放</small></div></div><div id="toast" aria-live="polite"></div><div id="driver-dialogue" role="status" hidden><strong id="dialogue-driver"></strong><span id="dialogue-line"></span></div><div class="race-bottom"><div class="speed"><strong id="speed">00</strong><span>KM/H<small>雙腳驅動 · FWD</small></span></div><div class="boost"><div><span>甩尾集氣</span><b id="drift-score">0 PT</b></div><div class="boost-track"><i id="boost-fill"></i></div><small id="boost-status">按住 J 甩尾集氣，放開加速</small></div></div><canvas id="minimap" width="240" height="170"></canvas><ol id="leaderboard" aria-label="即時排名"></ol><div id="rank"><span id="rank-num">1</span><span> / 5</span><small>POSITION</small></div></section>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1512">
+  <title>塑膠椅甩尾｜CHAIR CLUB</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E🪑%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="vignette"></div>
+<div class="speed-lines" aria-hidden="true"></div>
+
+<header>
+  <a class="brand" href="./" aria-label="塑膠椅甩尾，返回首頁"><strong>塑膠椅甩尾</strong><small>CHAIR CLUB</small></a>
+  <button class="tool-button sound" id="sound" aria-label="關閉聲音">聲音 ON</button>
+  <details class="audio-settings">
+    <summary class="tool-button">音量</summary>
+    <div class="audio-panel">
+      <label for="music-volume">背景音樂 <output id="music-value">22%</output></label>
+      <input id="music-volume" type="range" min="0" max="100" value="22">
+      <label for="effects-volume">競速音效 <output id="effects-value">65%</output></label>
+      <input id="effects-volume" type="range" min="0" max="100" value="65">
+      <label class="voice-option"><input id="voice-enabled" type="checkbox" checked>角色語音配音</label>
+      <p id="audio-status" role="status"></p>
+      <small>Funkorama — Kevin MacLeod<br><a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474" target="_blank" rel="noopener">音樂來源</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
+    </div>
+  </details>
+</header>
+
+<main id="menu">
+  <div class="menu-head">
+    <h1><span>坐好。</span><span>要<em>甩</em>了。</span></h1>
+    <p class="intro">沒有引擎，只有腳力。把塑膠椅，坐成街頭傳說。</p>
+  </div>
+  <div class="menu-setup">
+    <div class="driver-picker">
+      <span class="field-label">選擇角色</span>
+      <div id="solo-driver" class="driver-options" role="group" aria-label="選擇角色"></div>
+      <small id="solo-perk" class="driver-perk"></small>
+      <ul id="solo-ratings" class="driver-ratings" aria-label="角色能力"></ul>
+    </div>
+    <div class="field-row">
+      <div class="name-field">
+        <label class="field-label" for="solo-name">你的暱稱</label>
+        <input id="solo-name" class="player-name-input" type="text" maxlength="12" placeholder="選填" autocomplete="nickname">
+      </div>
+      <div class="theme-picker">
+        <span class="field-label">街頭時段</span>
+        <div class="theme-options" role="group" aria-label="選擇時段">
+          <button type="button" data-theme="day" aria-pressed="true">☀️ 午後</button>
+          <button type="button" data-theme="night" aria-pressed="false">🌃 夜市</button>
+        </div>
+      </div>
+    </div>
+    <details class="custom-lines-box">
+      <summary>自訂台詞（留空用預設）</summary>
+      <div id="custom-lines-list"></div>
+      <button type="button" id="reset-lines" class="secondary compact">恢復預設台詞</button>
+    </details>
+  </div>
+  <div class="menu-actions">
+    <button id="start" class="primary" disabled><span id="startLabel">準備街道中…</span></button>
+    <button id="online" class="secondary" disabled>多人連線</button>
+  </div>
+</main>
+<div id="scene-label"><span id="scene-title">民生大夜市・午後 4:30</span></div>
+
+<section id="hud" hidden aria-label="比賽資訊">
+  <div class="hud-left">
+    <div id="rank"><small>名次</small><div><span id="rank-num">1</span><span class="rank-total">/5</span></div></div>
+    <div id="item-slot" class="empty" aria-live="polite">
+      <span id="item-icon">?</span>
+      <div><strong id="item-name">吃金色箱子拿道具</strong><small id="item-hint">SPACE 施放</small></div>
+    </div>
+  </div>
+  <div class="race-top">
+    <div class="lap"><small>圈數</small><strong id="lap"><span id="lap-num">01</span><span class="lap-total">/03</span></strong></div>
+    <div class="timer"><small>時間</small><strong id="time">00:00.00</strong></div>
+    <button id="pause" aria-label="暫停"><span aria-hidden="true"></span></button>
+  </div>
+  <div class="hud-right">
+    <canvas id="minimap" width="240" height="170" aria-hidden="true"></canvas>
+    <ol id="leaderboard" aria-label="即時排名"></ol>
+  </div>
+  <div id="final-lap-banner" hidden>最後一圈！</div>
+  <div id="toast" aria-live="polite"></div>
+  <div id="driver-dialogue" role="status" hidden><strong id="dialogue-driver"></strong><span id="dialogue-line"></span></div>
+  <div class="race-bottom">
+    <div class="speed"><strong id="speed">00</strong><span>KM/H</span></div>
+    <div class="boost">
+      <div class="boost-head"><span>甩尾集氣</span><b id="drift-score">0 PT</b></div>
+      <div class="boost-track"><i id="boost-fill"></i></div>
+      <small id="boost-status">按住 J 集氣，放開加速</small>
+    </div>
+  </div>
+</section>
 <div id="countdown" hidden></div>
-<section id="online-panel" class="modal" hidden aria-labelledby="online-title">
-  <div class="modal-card room-card">
+
+<section id="online-panel" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="online-title">
+  <div class="modal-card room-card" tabindex="-1">
     <h2 id="online-title">多人連線</h2>
-    <div class="name-field room-name-field"><label for="room-name">你的暱稱</label><input id="room-name" class="player-name-input" type="text" maxlength="12" placeholder="輸入暱稱（選填）" autocomplete="nickname"></div>
-    <div class="driver-picker"><span>選擇角色</span><div id="room-driver" class="driver-options" role="group" aria-label="選擇房間角色"></div></div>
+    <div class="name-field">
+      <label class="field-label" for="room-name">你的暱稱</label>
+      <input id="room-name" class="player-name-input" type="text" maxlength="12" placeholder="選填" autocomplete="nickname">
+    </div>
+    <div class="driver-picker">
+      <span class="field-label">選擇角色</span>
+      <div id="room-driver" class="driver-options" role="group" aria-label="選擇房間角色"></div>
+    </div>
     <div id="room-setup">
-      <button id="room-create" data-room-action class="primary">建立房間 ↗</button>
+      <button id="room-create" data-room-action class="primary">建立房間</button>
       <form id="room-join">
-        <label for="room-code">房間碼</label>
-        <input id="room-code" maxlength="5" minlength="5" required autocomplete="off" autocapitalize="characters" spellcheck="false">
-        <button data-room-action class="secondary" type="submit">加入房間</button>
+        <label class="field-label" for="room-code">或輸入朋友的房間碼</label>
+        <div class="join-row">
+          <input id="room-code" maxlength="5" minlength="5" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="5 碼">
+          <button data-room-action class="secondary" type="submit">加入房間</button>
+        </div>
       </form>
     </div>
     <div id="room-lobby" hidden>
-      <strong id="room-display"></strong>
-      <p id="room-members"></p>
+      <div class="room-code-row">
+        <div><small>房間碼</small><strong id="room-display"></strong></div>
+        <button id="room-copy" class="secondary">複製邀請連結</button>
+      </div>
+      <ol id="room-members" aria-label="房間成員"></ol>
       <p id="room-hint"></p>
-      <button id="room-copy" class="secondary">複製本頁邀請連結</button>
       <div id="room-lan" hidden aria-label="同一 Wi-Fi 邀請網址"></div>
-      <button id="room-start" data-room-action class="primary" disabled>開始比賽 ↗</button>
+      <button id="room-start" data-room-action class="primary" disabled>開始比賽</button>
     </div>
     <p id="room-message" role="status"></p>
-    <button id="room-close" class="secondary">返回主選單</button>
+    <button id="room-close" class="text-button">返回主選單</button>
   </div>
 </section>
-<section id="pause-panel" class="modal" hidden><div class="modal-card"><small>TAKE A BREATHER</small><h2>椅子先停一下。</h2><p>喝口茶，再繼續甩。</p><button id="resume" class="primary">繼續比賽 ↗</button><button class="secondary" id="restart">重新起跑</button></div></section>
-<section id="finish" class="modal" hidden><div class="modal-card"><small>FINISH LINE / 完賽</small><h2>這條街，你坐鎮。</h2><strong id="result-time"></strong><p id="result-detail"></p><button id="again" class="primary">再甩一場 ↗</button><button class="secondary" id="home">回到街頭</button></div></section>
-<footer><div class="controls"><span><kbd>W</kbd> 加速</span><span><kbd>A</kbd><kbd>D</kbd> 轉向</span><span><kbd>J</kbd>＋轉向 甩尾集氣（放開即加速，滿格+10%）</span><span><kbd>SPACE</kbd> 道具</span><span><kbd>S</kbd> 煞車／後退</span><span><kbd>R</kbd> 回賽道</span><span><kbd>ESC</kbd> 暫停</span></div><span class="footer-note">四隻椅腳。無限可能。</span></footer>
-<div class="touch-controls"><div id="touch-joy" class="touch-joy" aria-label="方向搖桿"><div class="joy-ring"></div><div id="touch-stick" class="joy-stick"></div></div><div class="touch-right"><div class="touch-mini-row"><button data-action="item" id="touch-item" class="touch-small" aria-label="使用道具">道具</button><button data-action="recover" class="touch-small" aria-label="扶正回賽道">R</button></div><div class="touch-group"><button data-key="KeyJ" class="touch-main touch-drift" aria-label="甩尾集氣">甩尾</button></div></div></div><div id="error" hidden></div><script type="module" src="/src/main.js"></script></body></html>
+
+<section id="pause-panel" class="modal" hidden role="dialog" aria-labelledby="pause-title">
+  <div class="modal-card" tabindex="-1">
+    <h2 id="pause-title">椅子先停一下。</h2>
+    <p>喝口茶，再繼續甩。</p>
+    <button id="resume" class="primary">繼續比賽</button>
+    <button class="secondary" id="restart">重新起跑</button>
+    <button class="secondary" id="quit">回首頁</button>
+  </div>
+</section>
+
+<section id="finish" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="result-title">
+  <div class="modal-card finish-card" tabindex="-1">
+    <div id="result-record" class="sticker" hidden>刷新紀錄！</div>
+    <div id="result-place" class="result-place">第 <b id="result-place-num"></b> 名</div>
+    <h2 id="result-title"></h2>
+    <strong id="result-time"></strong>
+    <p id="result-detail"></p>
+    <dl id="result-stats"></dl>
+    <button id="again" class="primary">再甩一場</button>
+    <button class="secondary" id="home">回首頁</button>
+  </div>
+</section>
+
+<footer>
+  <div class="controls">
+    <span><kbd>W</kbd> 加速</span>
+    <span><kbd>A</kbd><kbd>D</kbd> 轉向</span>
+    <span><kbd>J</kbd> 甩尾集氣，放開加速</span>
+    <span><kbd>SPACE</kbd> 道具</span>
+    <span><kbd>S</kbd> 煞車</span>
+    <span><kbd>R</kbd> 回賽道</span>
+    <span><kbd>ESC</kbd> 暫停</span>
+  </div>
+</footer>
+
+<div class="touch-controls">
+  <div id="touch-joy" class="touch-joy" aria-label="方向搖桿"><div class="joy-ring"></div><div id="touch-stick" class="joy-stick"></div></div>
+  <div class="touch-right">
+    <div class="touch-mini">
+      <button data-action="recover" class="touch-small" aria-label="扶正回賽道">扶正</button>
+      <button data-action="item" id="touch-item" class="touch-small" aria-label="使用道具">道具</button>
+    </div>
+    <button data-key="KeyJ" class="touch-drift" aria-label="甩尾集氣">甩尾</button>
+  </div>
+</div>
+<div id="error" hidden></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -6,6 +6,10 @@ const get = id => document.getElementById(id);
 const panel = get('online-panel');
 const input = get('room-code');
 const message = get('room-message');
+function say(text, kind = 'info') {
+  message.textContent = text;
+  message.dataset.kind = kind;
+}
 let room = null;
 let busy = false;
 let offset = 0;
@@ -74,7 +78,7 @@ export function initOnline(game) {
     onDisconnect(reason) {
       if (mode !== 'p2p' || !room) return;
       leave(false);
-      message.textContent = reason;
+      say(reason, 'error');
     },
   });
   const credentials = () => ({ code: room?.code, token: room?.token, race: room?.race });
@@ -84,18 +88,41 @@ export function initOnline(game) {
     return url.href;
   };
 
+  let membersKey = '';
+  function renderMembers(players, slot, host) {
+    const key = JSON.stringify([slot, host, players.map(p => [p.slot, p.name, p.driver])]);
+    if (key === membersKey) return; // The room polls constantly; only redraw on a real change.
+    membersKey = key;
+    const rows = players.map(player => {
+      const driver = drivers[driverId(player.driver)];
+      const tags = [player.slot === slot && '你', player.slot === host && '房主'].filter(Boolean);
+      return { icon: driver.icon, name: player.name || driver.name, detail: player.name ? driver.name : '', tags };
+    });
+    while (rows.length < slots.length) rows.push({ icon: '🤖', name: 'AI 補位', detail: '', tags: [], ai: true });
+    get('room-members').replaceChildren(...rows.map(row => {
+      const item = document.createElement('li');
+      item.classList.toggle('ai', Boolean(row.ai));
+      const part = (className, text) => {
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = text;
+        item.append(span);
+      };
+      part('member-icon', row.icon);
+      part('member-name', row.name);
+      if (row.detail) part('member-driver', row.detail);
+      row.tags.forEach(tag => part('tag', tag));
+      return item;
+    }));
+  }
+
   function render() {
     get('room-setup').hidden = Boolean(room);
     get('room-lobby').hidden = !room;
     if (!room) return;
     const { code, players, slot, host, startAt } = room;
     get('room-display').textContent = code;
-    get('room-members').textContent = players.map(player => {
-      const driverName = drivers[driverId(player.driver)].name;
-      const label = player.name ? `${player.name}（${driverName}）` : driverName;
-      const suffix = [player.slot === slot && '你', player.slot === host && '房主'].filter(Boolean);
-      return `${label}${suffix.length ? ' [' + suffix.join('、') + ']' : ''}`;
-    }).join(' · ');
+    renderMembers(players, slot, host);
     get('room-start').hidden = slot !== host;
     get('room-start').disabled = busy || !!startAt;
     const aiCount = slots.length - players.length;
@@ -112,7 +139,7 @@ export function initOnline(game) {
       link.onclick = async event => {
         event.preventDefault();
         const ok = await copyText(url);
-        message.textContent = ok ? `已複製邀請連結：${url}` : `請手動複製：${url}`;
+        say(ok ? `已複製邀請連結：${url}` : `請手動複製：${url}`);
       };
       return link;
     }));
@@ -132,13 +159,14 @@ export function initOnline(game) {
       panel.hidden = false;
     }
     render();
+    if (!prior && !room.startAt) get('room-copy').focus({ preventScroll: true });
   }
 
   async function act(action, payload) {
     if (busy) return;
     busy = true;
     roomButtons.forEach(button => { button.disabled = true; });
-    message.textContent = '';
+    say('');
     try {
       const fullPayload = { ...payload, driver: game.driver(), name: game.name() };
       if (action === 'create' || action === 'join') {
@@ -150,12 +178,12 @@ export function initOnline(game) {
           // 靜態部署（如 GitHub Pages）沒有 /api/room，自動切換為純前端 WebRTC P2P
           const fallbackToP2P = !err.status || err.status === 404 || err.status === 405 || err.status === 502;
           if (!fallbackToP2P) throw err;
-          message.textContent = action === 'create' ? '正在建立 P2P 跨網房間…' : '正在連線至 P2P 房間…';
+          say(action === 'create' ? '正在建立 P2P 跨網房間…' : '正在連線至 P2P 房間…');
           mode = 'p2p';
           const data = action === 'create'
             ? await p2p.create(fullPayload)
             : await p2p.join(fullPayload);
-          message.textContent = '';
+          say('');
           receive(data);
         }
       } else if (mode === 'p2p') {
@@ -165,7 +193,7 @@ export function initOnline(game) {
         receive(await request(action, fullPayload));
       }
     } catch (error) {
-      message.textContent = error.message || '連不到房間伺服器，請確認網址和網路。';
+      say(error.message || '連不到房間伺服器，請確認網址和網路。', 'error');
       if (action === 'lobby') {
         await leave(false);
         panel.hidden = false;
@@ -188,7 +216,7 @@ export function initOnline(game) {
     if (prevMode === 'http' && payload.token) await request('leave', payload, true).catch(() => {});
   }
 
-  get('online').onclick = () => { panel.hidden = false; message.textContent = ''; };
+  get('online').onclick = () => { panel.hidden = false; say(''); };
   get('room-close').onclick = () => leave();
   get('room-create').onclick = () => act('create');
   get('room-join').onsubmit = event => {
@@ -204,13 +232,13 @@ export function initOnline(game) {
     const url = invite(bestLan || location.origin);
     const ok = await copyText(url);
     if (ok) {
-      message.textContent = `已複製邀請連結：${url}`;
+      say(`已複製邀請連結：${url}`);
       const btn = get('room-copy');
       btn.textContent = '已複製 ✓';
       clearTimeout(copyResetTimer);
-      copyResetTimer = setTimeout(() => { btn.textContent = '複製本頁邀請連結'; }, 1600);
+      copyResetTimer = setTimeout(() => { btn.textContent = '複製邀請連結'; }, 1600);
     } else {
-      message.textContent = `無法自動複製，請手動複製：${url}`;
+      say(`無法自動複製，請手動複製：${url}`, 'error');
     }
   };
 
@@ -226,7 +254,7 @@ export function initOnline(game) {
         } catch (error) {
           if (room?.token === payload.token && (error.status === 404 || Date.now() - lastContact > 9000)) {
             await leave(false);
-            message.textContent = '與房間斷線，請重新加入。';
+            say('與房間斷線，請重新加入。', 'error');
           }
         }
       }

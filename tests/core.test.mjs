@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPasses, driverId, defaultDriver } from '../src/drivers.js';
+import { detectPasses, driverId, driverRatings, drivers, defaultDriver } from '../src/drivers.js';
 import { slots, gridPosition, aiProgress, aiFinishTime } from '../src/race-grid.js';
 import { roomMiddleware } from '../src/room-server.js';
 
@@ -20,6 +20,18 @@ describe('drivers', () => {
     assert.equal(driverId('unknown'), defaultDriver);
     assert.equal(driverId(null), defaultDriver);
     assert.equal(driverId('toString'), defaultDriver);
+  });
+
+  it('rates every driver from 1 to 5 in the same order as their stats', () => {
+    const rating = (id, label) => driverRatings(id).find(entry => entry.label === label).value;
+    for (const id of Object.keys(drivers)) {
+      for (const { value } of driverRatings(id)) assert(Number.isInteger(value) && value >= 1 && value <= 5);
+    }
+    assert(rating('89-man', '極速') > rating('chuan-uncle', '極速'));
+    assert(rating('89-woman', '集氣') > rating('89-man', '集氣'));
+    // The uncle takes the least impact, so he must show the most toughness.
+    assert(rating('chuan-uncle', '抗撞') > rating('89-man', '抗撞'));
+    assert.deepEqual(driverRatings('unknown'), driverRatings(defaultDriver));
   });
 
   it('detects overtake, being passed, and retake near opponent', () => {
