@@ -1164,7 +1164,8 @@ function effects(dt) {
   }
 }
 function update(dt){
- const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle;
+const isMobileAutoGas = () => matchMedia('(max-width: 800px)').matches;
+const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (isMobileAutoGas() && !keys.has('KeyS') && !keys.has('ArrowDown') && !touchBrake);
  const brake = keys.has('KeyS') || keys.has('ArrowDown') || touchBrake;
  const keySteer = Number(keys.has('KeyA') || keys.has('ArrowLeft')) - Number(keys.has('KeyD') || keys.has('ArrowRight'));
  const steer = keySteer !== 0 ? keySteer : touchSteer;
@@ -1647,7 +1648,7 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
    racing: state === 'racing',
    paused: state === 'paused' || !$('pause-panel').hidden,
    speed: player.speed,
-   pedaling: keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle,
+   pedaling: keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (matchMedia('(max-width: 800px)').matches && !touchBrake),
    boosting: state === 'racing' && player.turbo,
    speaking: Boolean(activeVoice || gameAudio?.speaking),
  });
