@@ -775,6 +775,7 @@ function reset() {
   player.root.position.copy(player.pos);
   player.root.rotation.y = player.yaw;
   keys.clear();
+  resetJoystick();
   moveOpponents(0, 0);
   ui.toast.style.opacity = 0;
   hud(true);
@@ -824,10 +825,11 @@ function pause(){
   if (onlineRoom?.startAt) {
     if (state !== 'racing' && state !== 'countdown') return;
     keys.clear();
+    resetJoystick();
     $('pause-panel').hidden = !$('pause-panel').hidden;
     return;
   }
-if(state==='racing'||state==='countdown'){previous=state;state='paused';$('pause-panel').hidden=false;keys.clear();}else if(state==='paused'){state=previous;$('pause-panel').hidden=true;}}
+if(state==='racing'||state==='countdown'){previous=state;state='paused';$('pause-panel').hidden=false;keys.clear();resetJoystick();}else if(state==='paused'){state=previous;$('pause-panel').hidden=true;}}
 function home(){state='menu';reset();ui.menu.hidden=false;ui.hud.hidden=true;$('finish').hidden=true;$('pause-panel').hidden=true;$('countdown').hidden=true;document.body.classList.remove('playing','boosting');}
 $('start').onclick=start;$('again').onclick=()=>onlineRoom ? online.lobby() : start();$('restart').onclick=()=>onlineRoom ? online.leave() : start();$('home').onclick=()=>onlineRoom ? online.leave() : home();$('resume').onclick=pause;$('pause').onclick=pause;
 document.addEventListener('pointerdown', e => {
@@ -849,6 +851,56 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyR'&&state==='racing'&&$('pause-panel').hidden)recover();
   if($('pause-panel').hidden)keys.add(e.code);
 });addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>{keys.clear();if(!onlineRoom&&(state==='racing'||state==='countdown'))pause();});document.addEventListener('visibilitychange',()=>{if(!onlineRoom&&document.hidden&&(state==='racing'||state==='countdown'))pause();});
+let touchSteer = 0, touchThrottle = false, touchBrake = false, joyPointer = null;
+function resetJoystick() {
+  joyPointer = null;
+  touchSteer = 0;
+  touchThrottle = false;
+  touchBrake = false;
+  const stick = $('touch-stick');
+  if (stick) stick.style.transform = 'translate(0px, 0px)';
+}
+const joyEl = $('touch-joy');
+const stickEl = $('touch-stick');
+if (joyEl && stickEl) {
+  const maxR = 38;
+  const updateJoy = e => {
+    const rect = joyEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = e.clientX - cx;
+    let dy = e.clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    stickEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    const nx = dx / maxR;
+    const ny = dy / maxR;
+    // 左推為正 (+1)、右推為負 (-1)，與 steer 定義一致；加上小死區避免微抖
+    touchSteer = Math.abs(nx) < 0.12 ? 0 : -nx;
+    touchThrottle = ny < -0.35;
+    touchBrake = ny > 0.52;
+  };
+  joyEl.onpointerdown = e => {
+    e.preventDefault();
+    if (!$('pause-panel').hidden) return;
+    joyPointer = e.pointerId;
+    joyEl.setPointerCapture(e.pointerId);
+    updateJoy(e);
+  };
+  joyEl.onpointermove = e => {
+    if (e.pointerId !== joyPointer) return;
+    e.preventDefault();
+    updateJoy(e);
+  };
+  joyEl.onpointerup = joyEl.onpointercancel = e => {
+    if (e.pointerId !== joyPointer) return;
+    resetJoystick();
+  };
+}
+
 for(const b of document.querySelectorAll('[data-key]')){
   b.onpointerdown=e=>{
     e.preventDefault();
@@ -1112,9 +1164,10 @@ function effects(dt) {
   }
 }
 function update(dt){
- const throttle = keys.has('KeyW') || keys.has('ArrowUp');
- const brake = keys.has('KeyS') || keys.has('ArrowDown');
- const steer = Number(keys.has('KeyA') || keys.has('ArrowLeft')) - Number(keys.has('KeyD') || keys.has('ArrowRight'));
+ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle;
+ const brake = keys.has('KeyS') || keys.has('ArrowDown') || touchBrake;
+ const keySteer = Number(keys.has('KeyA') || keys.has('ArrowLeft')) - Number(keys.has('KeyD') || keys.has('ArrowRight'));
+ const steer = keySteer !== 0 ? keySteer : touchSteer;
  const stats = drivers[player.driver]?.stats || { maxSpeed: 14, accel: 1, driftCharge: 52, grip: 1, impact: 1 };
  shieldTimer = Math.max(0, shieldTimer - dt);
  milkTeaTimer = Math.max(0, milkTeaTimer - dt);
@@ -1555,7 +1608,7 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
  }
  if(state==='countdown'){
    count=onlineRoom ? (raceDeadline-Date.now())/1000 : count-dt;
-   const holdingW = keys.has('KeyW') || keys.has('ArrowUp');
+   const holdingW = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle;
    if (count > 0.85 && holdingW) earlyThrottle = true;
    if (!holdingW) earlyThrottle = false;
    const digit=Math.min(3,Math.ceil(count));
@@ -1594,7 +1647,7 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
    racing: state === 'racing',
    paused: state === 'paused' || !$('pause-panel').hidden,
    speed: player.speed,
-   pedaling: keys.has('KeyW') || keys.has('ArrowUp'),
+   pedaling: keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle,
    boosting: state === 'racing' && player.turbo,
    speaking: Boolean(activeVoice || gameAudio?.speaking),
  });
