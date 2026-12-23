@@ -139,13 +139,13 @@ export function rollItem(rank, total = 5) {
 }
 
 export class ItemSystem {
-  constructor(scene) {
+  /** burst(position, color, count) draws the shower of sparks for pickups and hits. */
+  constructor(scene, burst) {
     this.scene = scene;
+    this.burst = burst;
     this.boxes = [];
     this.projectiles = [];
     this.hazards = [];
-    this.sparks = [];
-    this.sparkIndex = 0;
 
     const boxTex = makeBoxTexture();
     const boxGeo = new T.BoxGeometry(0.86, 0.86, 0.86);
@@ -190,14 +190,6 @@ export class ItemSystem {
       this.boxes.push({ pos: p.clone(), group, cube, cooldown: 0 });
     }
 
-    const sparkGeo = new T.BoxGeometry(0.11, 0.11, 0.11);
-    for (let i = 0; i < 64; i++) {
-      const mat = new T.MeshBasicMaterial({ color: '#ffcf6e', transparent: true, opacity: 0, depthWrite: false });
-      const m = new T.Mesh(sparkGeo, mat);
-      m.visible = false;
-      scene.add(m);
-      this.sparks.push({ m, life: 0, maxLife: 0.5, v: new T.Vector3() });
-    }
   }
 
   reset() {
@@ -209,25 +201,6 @@ export class ItemSystem {
     this.projectiles.length = 0;
     for (const h of this.hazards) this.scene.remove(h.mesh);
     this.hazards.length = 0;
-    for (const s of this.sparks) {
-      s.life = 0;
-      s.m.visible = false;
-    }
-  }
-
-  burst(pos, color = '#ffcf6e', count = 12) {
-    for (let i = 0; i < count; i++) {
-      const s = this.sparks[this.sparkIndex++ % this.sparks.length];
-      s.m.position.set(pos.x, pos.y + 0.5, pos.z);
-      s.m.material.color.set(color);
-      s.m.material.opacity = 1;
-      s.m.scale.setScalar(1);
-      s.m.visible = true;
-      s.life = s.maxLife = 0.35 + Math.random() * 0.3;
-      const a = Math.random() * Math.PI * 2;
-      const spd = 2.5 + Math.random() * 5.5;
-      s.v.set(Math.cos(a) * spd, 2.5 + Math.random() * 4.5, Math.sin(a) * spd);
-    }
   }
 
   spawnSlipper(pos, yaw, ownerSlot, speed = 27) {
@@ -437,18 +410,6 @@ export class ItemSystem {
         this.scene.remove(h.mesh);
         this.hazards.splice(i, 1);
       }
-    }
-
-    // Update burst sparks
-    for (const s of this.sparks) {
-      if (s.life <= 0) continue;
-      s.life -= dt;
-      s.v.y -= 14 * dt;
-      s.m.position.addScaledVector(s.v, dt);
-      const t = Math.max(0, s.life / s.maxLife);
-      s.m.material.opacity = t;
-      s.m.scale.setScalar(0.4 + t * 0.9);
-      if (s.life <= 0) s.m.visible = false;
     }
   }
 }

@@ -3,6 +3,7 @@ import { GameAudio } from './game-audio.js';
 import { slots, gridPosition, aiProgress, aiFinishTime } from './race-grid.js';
 import { initOnline } from './online.js';
 import { buildRider } from './riders.js';
+import { RaceEffects } from './effects.js';
 import { detectPasses, driverId, driverRatings, drivers } from './drivers.js';
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -26,6 +27,7 @@ const hemiLight = new T.HemisphereLight('#fff4df','#73775e',1.85);
 scene.add(hemiLight);const sun=new T.DirectionalLight('#ffd794',3.25);sun.position.set(-28,42,-22);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-32;sun.shadow.camera.right=32;sun.shadow.camera.top=32;sun.shadow.camera.bottom=-32;sun.shadow.camera.near=.5;sun.shadow.camera.far=160;sun.shadow.normalBias=.018;sun.shadow.bias=-.0002;sun.shadow.radius=3;scene.add(sun);scene.add(sun.target);
 const camera=new T.PerspectiveCamera(48,innerWidth/innerHeight,.1,320);
 const {obstacles,boostPads,puddles,setTheme}=createWorld(scene);
+const raceEffects = new RaceEffects(scene, { density: touchUI.matches ? .6 : 1 });
 for (const o of obstacles) {
   o.origin = o.pos.clone();
   o.flying = false;
@@ -33,9 +35,9 @@ for (const o of obstacles) {
   o.vel = new T.Vector3();
   o.angVel = new T.Vector3();
 }
-const itemSystem = new ItemSystem(scene);
+const itemSystem = new ItemSystem(scene, (pos, color = '#ffcf6e', count = 12) => raceEffects.burst(pos, color, count));
 const keys=new Set();let state='loading',previous='racing',elapsed=0,lap=0,progress=0,checkpoint=0,boost=0,score=0,toastUntil=0,now=0,count=3.5,lastCount=4,soundEnabled=true,audio=null,scrapeGain=null,scrapeFilter=null,gameAudio=null;
-let heldItem=null,shieldTimer=0,milkTeaTimer=0,autoBoostTimer=0,autoBoostPower=1,driftSparkClock=0,spinTimer=0,shake=0,itemHits=0,finalLapUntil=0,earlyThrottle=false;
+let heldItem=null,shieldTimer=0,milkTeaTimer=0,autoBoostTimer=0,autoBoostPower=1,spinTimer=0,shake=0,itemHits=0,finalLapUntil=0,earlyThrottle=false;
 const _axisX=new T.Vector3(1,0,0),_axisZ=new T.Vector3(0,0,1),_q1=new T.Quaternion();
 const _forward=new T.Vector3(),_thrust=new T.Vector3(),_velNorm=new T.Vector3(),_lateral=new T.Vector3(),_normal=new T.Vector3(),_delta=new T.Vector3(),_back=new T.Vector3(),_sunOffset=new T.Vector3(-25,40,-20),_camOffset=new T.Vector3();
 const playerChair = makeChair('#b8382d');
@@ -55,6 +57,7 @@ function applyTheme(mode) {
   currentTheme = mode === 'night' ? 'night' : 'day';
   const isNight = currentTheme === 'night';
   setTheme(currentTheme);
+  raceEffects.setNight(isNight);
   scene.background.set(isNight ? '#0e1629' : '#d8cab2');
   scene.fog.color.set(isNight ? '#161f38' : '#d8cab2');
   hemiLight.color.set(isNight ? '#5878ba' : '#fff4df');
@@ -538,7 +541,7 @@ function reset() {
   elapsed = lap = checkpoint = boost = score = 0;
   lastCount = 4;
   heldItem = null;
-  shieldTimer = milkTeaTimer = autoBoostTimer = driftSparkClock = spinTimer = shake = itemHits = finalLapUntil = 0;
+  shieldTimer = milkTeaTimer = autoBoostTimer = spinTimer = shake = itemHits = finalLapUntil = 0;
   earlyThrottle = false;
   autoBoostPower = 1;
   shieldMesh.visible = false;
@@ -569,7 +572,8 @@ function reset() {
     r.itemTimer = 0;
     r.visual.rotation.set(0, 0, 0);
   }
-  clearEffects();
+  raceEffects.clear();
+  player.braking = player.offroad = false;
   const roomDriver = onlineRoom?.players.find(member => member.slot === onlineRoom.slot)?.driver;
   showDriver(player, roomDriver ? driverId(roomDriver) : selectedDriver);
   resetDialogue();
@@ -951,53 +955,23 @@ $('voice-enabled').onchange = () => {
   if (!$('voice-enabled').checked) stopVoice();
   saveAudioPrefs();
 };
-// Pooled skid strips and airborne dust avoid allocating geometry during a race.
-const skidGeo=new T.PlaneGeometry(.065,.38);
-const skidMat=new T.MeshBasicMaterial({color:'#30352c',transparent:true,opacity:.38,depthWrite:false});
-const skids=Array.from({length:320},()=>{const m=mesh(skidGeo,skidMat,scene);m.rotation.x=-Math.PI/2;m.visible=false;return m;});
-let skidIndex=0,skidClock=0;
-const dustGeo=new T.SphereGeometry(.055,5,4);
-const dust=Array.from({length:90},()=>{const m=mesh(dustGeo,new T.MeshBasicMaterial({color:'#d2c7aa',transparent:true,opacity:0,depthWrite:false}),scene);m.visible=false;return{m,life:0,v:new T.Vector3()};});
-let dustIndex=0;
-function clearEffects() {
-  skidIndex = 0;
-  skidClock = 0;
-  dustIndex = 0;
-  for (const m of skids) m.visible = false;
-  for (const p of dust) { p.life = 0; p.m.visible = false; }
-}
-function effects(dt) {
-  skidClock += dt;
-  const slip = Math.abs(player.slip);
-  if (slip > 1.4 && skidClock > .035) {
-    const travelYaw = Math.atan2(player.vel.x, player.vel.z);
-    const sin = Math.sin(player.yaw);
-    const cos = Math.cos(player.yaw);
-    const span = T.MathUtils.clamp(player.speed * skidClock * 1.22, .14, .78);
-    skidClock = 0;
-    for (const side of [-1, 1]) {
-      const mark = skids[skidIndex++ % skids.length];
-      mark.position.set(player.pos.x + cos * side * .31 - sin * .29,
-        .027, player.pos.z - sin * side * .31 - cos * .29);
-      mark.rotation.set(-Math.PI / 2, travelYaw, 0, 'YXZ');
-      mark.scale.set(1 + slip * .06, span / .38, 1);
-      mark.visible = true;
-    }
-    const dustParticle = dust[dustIndex++ % dust.length];
-    dustParticle.m.position.set(player.pos.x - sin * .29, .09, player.pos.z - cos * .29);
-    dustParticle.life = .6;
-    dustParticle.v.set(-player.vel.x * .1 + (Math.random() - .5) * .6,
-      .55 + slip * .05, -player.vel.z * .1 + (Math.random() - .5) * .6);
-    dustParticle.m.visible = true;
+// What each racer is doing this frame, for smoke, sparks and flames.
+function effectStates() {
+  const racing = state === 'racing';
+  const states = [{
+    racer: player, main: true, active: racing, slip: player.slip, drifting: player.drift, charge: boost,
+    braking: player.braking, offroad: player.offroad, boosting: player.turbo, full: autoBoostPower > 1 || milkTeaTimer > 0,
+  }];
+  for (const racer of opponents) {
+    // Other people's slides and boosts show in the lean and speed they already send.
+    const peer = !racer.ai && onlineRoom?.players.find(member => member.slot === racer.slot);
+    states.push({
+      racer, active: racing && racer.active && racer.distance < 3,
+      slip: peer ? racer.visual.rotation.z * 35 : 0,
+      boosting: Boolean(peer?.pose) && peer.pose[3] > 16.5,
+    });
   }
-  for (const particle of dust) {
-    if (particle.life <= 0) continue;
-    particle.life -= dt;
-    particle.m.position.addScaledVector(particle.v, dt);
-    particle.m.scale.setScalar(1 + (1 - particle.life / .6) * 3);
-    particle.m.material.opacity = Math.max(0, particle.life * .5);
-    if (particle.life <= 0) particle.m.visible = false;
-  }
+  return states;
 }
 function update(dt){
 const isMobileAutoGas = () => touchUI.matches;
@@ -1029,14 +1003,14 @@ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (is
    autoBoostTimer = 1.8 * (boost / 100) * autoBoostPower;
    score += full ? 300 : Math.round(boost * 2.2);
    gameAudio?.cue('miniTurbo');
-   itemSystem.burst(player.pos, full ? '#ffe066' : '#ff9f43', full ? 16 : 9);
-   toast(full ? '⚡ 滿氣完美噴射 (+10%)！' : '🔥 甩尾噴射！', full ? 1.4 : 0.9);
+      toast(full ? '⚡ 滿氣完美噴射 (+10%)！' : '🔥 甩尾噴射！', full ? 1.4 : 0.9);
    if (full) speakDriverLine('boost', { cooldown: 4.5 });
  }
  const turbo = spinTimer <= 0 && (milkTeaTimer > 0 || autoBoostTimer > 0);
  player.turbo = turbo;
  const onroad = nearTrack(player.pos);
  const off = onroad.d > 4.8;
+ player.offroad = off;
  // Limit further rotation into the slide while still letting countersteer straighten the chair.
  const slideAngle = Math.abs(slipAngle);
  const turningIntoSlide = steer * slipAngle > 0;
@@ -1046,6 +1020,7 @@ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (is
  if (spinTimer <= 0) player.yaw += steer * turnSpeed * Math.min(player.speed / 3, 1) * dt;
  _forward.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
  const reversing = spinTimer <= 0 && brake && !throttle && player.vel.dot(_forward) <= .35;
+ player.braking = brake && !reversing && spinTimer <= 0;
  if (reversing) player.vel.addScaledVector(_forward, -dt * 12);
  else if (spinTimer <= 0 && !brake && (throttle || turbo)) {
    // Preserve momentum across the bend while the chair points into it.
@@ -1215,11 +1190,6 @@ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (is
      toast('⚡ 集氣滿格！放開 J 享 +10% 噴射！', 1.2);
    }
    score += dt * player.speed * 8;
-   driftSparkClock += dt;
-   if (driftSparkClock > 0.09) {
-     driftSparkClock = 0;
-     itemSystem.burst(player.pos, boost >= 100 ? '#ffe066' : '#ff9f43', 2);
-   }
  }
  shieldMesh.visible = shieldTimer > 0 && (shieldTimer > 1.5 || Math.floor(now * 10) % 2 === 0);
  if (shieldMesh.visible) {
@@ -1229,7 +1199,7 @@ const throttle = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle || (is
  }
  player.root.position.copy(player.pos);player.root.rotation.y=player.yaw;player.flip*=Math.exp(-dt*5);
  player.visual.rotation.y = spinTimer > 0 ? spinTimer * Math.PI * 6 : 0;
- player.visual.rotation.z=player.slide*.23+Math.sin(elapsed*19)*Math.min(player.speed*.001, .02)+player.flip;player.visual.rotation.x=-Math.min(player.speed*.003,.04);animateRider(player,elapsed,throttle||turbo||reversing?player.speed:0,steer);animateVehicle(player,dt,player.speed,player.slide);effects(dt);elapsed=onlineRoom ? Math.max(0,(Date.now()-raceDeadline)/1000) : elapsed+dt;
+ player.visual.rotation.z=player.slide*.23+Math.sin(elapsed*19)*Math.min(player.speed*.001, .02)+player.flip;player.visual.rotation.x=-Math.min(player.speed*.003,.04);animateRider(player,elapsed,throttle||turbo||reversing?player.speed:0,steer);animateVehicle(player,dt,player.speed,player.slide);elapsed=onlineRoom ? Math.max(0,(Date.now()-raceDeadline)/1000) : elapsed+dt;
 }
 function finish(){gameAudio?.setPlaybackRate(1);gameAudio?.cue('finish');stopVoice();state='finished';keys.clear();$('final-lap-banner').hidden=true;$('pause-panel').hidden=true;$('finish').hidden=false;$('result-time').textContent=formatTime(elapsed);speakDriverLine('finish', { force: true, showBanner: false });
   if (onlineRoom) { showOnlineResults(); return; }
@@ -1454,6 +1424,7 @@ function frame(ms){requestAnimationFrame(frame);now=ms/1000;const dt=Math.min(no
    }
    itemSystem.update(dt, now, itemRacers, itemHooks, lap === 2);
  }
+ if(state==='racing'||state==='finished')raceEffects.update(dt,effectStates());
  if(state==='countdown'){
    count=onlineRoom ? (raceDeadline-Date.now())/1000 : count-dt;
    const holdingW = keys.has('KeyW') || keys.has('ArrowUp') || touchThrottle;
