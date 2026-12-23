@@ -942,7 +942,7 @@ export function createWorld(scene) {
     const { p, yaw } = trackFrame(t, lane);
     const pad = new T.Mesh(new T.PlaneGeometry(2.3, 4.4), boostPadMat);
     pad.position.set(p.x, 0.036, p.z);
-    pad.rotation.set(-Math.PI / 2, yaw, 0, 'YXZ');
+    pad.rotation.set(-Math.PI / 2, yaw + Math.PI, 0, 'YXZ');
     pad.userData.dynamic = true;
     world.add(pad);
     boostPads.push({ pos: p.clone(), radius: 1.9, cooldown: 0 });

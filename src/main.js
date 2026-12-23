@@ -173,6 +173,62 @@ for (const field of nameInputs) {
 }
 
 const driverPickers = [$('solo-driver'), $('room-driver')];
+const CUSTOM_LINE_CUES = [
+  ['start', '起跑'],
+  ['overtook', '超車'],
+  ['passed', '被超'],
+  ['boost', '衝刺'],
+  ['hit', '撞到'],
+  ['finish', '完賽'],
+];
+let customLines = {};
+try {
+  const parsed = JSON.parse(localStorage.getItem('chair-custom-lines') || '{}');
+  if (parsed && typeof parsed === 'object') customLines = parsed;
+} catch {}
+
+function saveCustomLines() {
+  try { localStorage.setItem('chair-custom-lines', JSON.stringify(customLines)); } catch {}
+}
+
+function renderCustomLineInputs() {
+  const list = $('custom-lines-list');
+  if (!list) return;
+  const driver = drivers[selectedDriver];
+  const saved = customLines[selectedDriver] || {};
+  list.replaceChildren(...CUSTOM_LINE_CUES.map(([cue, label]) => {
+    const row = document.createElement('div');
+    row.className = 'custom-line-row';
+    const lbl = document.createElement('label');
+    const id = `custom-line-${cue}`;
+    lbl.htmlFor = id;
+    lbl.textContent = label;
+    const inp = document.createElement('input');
+    inp.id = id;
+    inp.type = 'text';
+    inp.maxLength = 30;
+    inp.placeholder = driver?.[cue] || '';
+    inp.value = saved[cue] || '';
+    inp.oninput = () => {
+      const val = inp.value.trim().slice(0, 30);
+      customLines[selectedDriver] ??= {};
+      if (val) customLines[selectedDriver][cue] = val;
+      else delete customLines[selectedDriver][cue];
+      saveCustomLines();
+    };
+    row.append(lbl, inp);
+    return row;
+  }));
+}
+const resetLinesBtn = $('reset-lines');
+if (resetLinesBtn) {
+  resetLinesBtn.onclick = () => {
+    delete customLines[selectedDriver];
+    saveCustomLines();
+    renderCustomLineInputs();
+  };
+}
+
 function updateDriverButtons() {
   for (const picker of driverPickers) {
     for (const button of picker.children) {
@@ -181,6 +237,7 @@ function updateDriverButtons() {
   }
   const perk = $('solo-perk');
   if (perk) perk.textContent = drivers[selectedDriver]?.perk || '';
+  renderCustomLineInputs();
 }
 
 for (const picker of driverPickers) {
@@ -750,6 +807,8 @@ function toast(text,seconds=1.4){ui.toast.textContent=text;ui.toast.style.opacit
 function start(){reset();
   const audioDetails = document.querySelector('.audio-settings');
   if (audioDetails) audioDetails.open = false;
+  const linesDetails = document.querySelector('.custom-lines-box');
+  if (linesDetails) linesDetails.open = false;
   const multiplayer = Boolean(onlineRoom?.startAt);
   $('pause-panel').querySelector('h2').textContent = multiplayer ? '連線比賽進行中' : '椅子先停一下。';
   $('pause').setAttribute('aria-label', multiplayer ? '比賽選單' : '暫停');
@@ -823,11 +882,12 @@ function stopVoice() {
 
 function speakDriverLine(cue, { force = false, cooldown = 4.5, showBanner = true } = {}) {
   const driver = drivers[player.driver];
-  const line = driver?.[cue];
+  const customText = customLines[player.driver]?.[cue]?.trim();
+  const line = customText || driver?.[cue];
   if (!line) return;
   if (!force && elapsed < nextDialogueAt) return;
   if (showBanner) {
-    $('dialogue-driver').textContent = driver.name;
+    $('dialogue-driver').textContent = playerName || driver.name;
     $('dialogue-line').textContent = line;
     $('driver-dialogue').hidden = false;
     dialogueUntil = now + 2.8;
@@ -835,7 +895,9 @@ function speakDriverLine(cue, { force = false, cooldown = 4.5, showBanner = true
   nextDialogueAt = elapsed + cooldown;
   if (!soundEnabled || !$('voice-enabled').checked) return;
   stopVoice();
-  if (gameAudio) {
+  if (customText) {
+    speakFallback(customText, driver);
+  } else if (gameAudio) {
     gameAudio.playVoice(player.driver, cue).then(played => {
       if (!played) speakFallback(line, driver);
     });
